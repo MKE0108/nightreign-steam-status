@@ -1,5 +1,5 @@
-下載 **NightreignSteamStatus.exe**，開啟後按「首次設定／修復」。從 Steam 選單退出一次，等設定完成後再開啟 Steam。
+**[直接下載 Windows 免安裝版](https://github.com/MKE0108/nightreign-steam-status/releases/download/v1.2.2/NightreignSteamStatus.exe)**
 
-看到 `DAY I` 開始計時。這版新增大廳偵測，回到圓桌廳並顯示右下角錢幣圖示時，會清除計時。
+第一次使用請照 [四步設定](https://github.com/MKE0108/nightreign-steam-status#第一次設定)。已使用舊版的玩家，先結束舊版追蹤，再開新版按「首次設定／修復」。
 
-已安裝舊版的使用者，先在系統匣結束追蹤，再用新版執行「首次設定／修復」。
+這版新增大廳偵測。回到圓桌廳、右下角顯示錢幣圖示時，會清除好友名單上的計時。

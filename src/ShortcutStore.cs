@@ -1,0 +1,204 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+
+internal sealed class ValveField
+{
+    internal readonly string Name;
+    internal readonly object Value;
+
+    internal ValveField(string name, object value) { Name = name; Value = value; }
+}
+
+internal sealed class ValveNode
+{
+    internal readonly List<ValveField> Fields = new List<ValveField>();
+
+    internal object Get(string name)
+    {
+        var found = Fields.Find(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return found == null ? null : found.Value;
+    }
+
+    internal void Add(string name, object value)
+    {
+        Fields.Add(new ValveField(name, value));
+    }
+}
+
+internal static class ShortcutStore
+{
+    internal static ValveNode Parse(byte[] data)
+    {
+        if (data.Length > 16 * 1024 * 1024) throw new InvalidDataException("Steam 捷徑檔案太大。");
+        using (var stream = new MemoryStream(data, false))
+        using (var reader = new BinaryReader(stream, Disk.Utf8))
+        {
+            var root = ReadNode(reader, 0);
+            if (stream.Position != stream.Length)
+                throw new InvalidDataException("Steam 捷徑資料結尾格式不符。");
+            return root;
+        }
+    }
+
+    private static ValveNode ReadNode(BinaryReader reader, int depth)
+    {
+        if (depth > 24) throw new InvalidDataException("Steam 捷徑資料結構過深。");
+        var node = new ValveNode();
+        while (true)
+        {
+            byte type = reader.ReadByte();
+            if (type == 8) return node;
+            var key = ReadString(reader);
+            switch (type)
+            {
+                case 0: node.Add(key, ReadNode(reader, depth + 1)); break;
+                case 1: node.Add(key, ReadString(reader)); break;
+                case 2: node.Add(key, reader.ReadUInt32()); break;
+                default: throw new InvalidDataException("此 Steam 版本的捷徑格式尚未支援。");
+            }
+        }
+    }
+
+    private static string ReadString(BinaryReader reader)
+    {
+        using (var buffer = new MemoryStream())
+        {
+            for (byte b = reader.ReadByte(); b != 0; b = reader.ReadByte())
+                buffer.WriteByte(b);
+            return Disk.Utf8.GetString(buffer.ToArray());
+        }
+    }
+
+    internal static byte[] Serialize(ValveNode root)
+    {
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream, Disk.Utf8))
+        {
+            WriteNode(writer, root);
+            return stream.ToArray();
+        }
+    }
+
+    private static void WriteNode(BinaryWriter writer, ValveNode node)
+    {
+        foreach (ValveField field in node.Fields)
+        {
+            var nested = field.Value as ValveNode;
+            var text = field.Value as string;
+            writer.Write((byte)(nested != null ? 0 : text != null ? 1 : 2));
+            WriteString(writer, field.Name);
+            if (nested != null) WriteNode(writer, nested);
+            else if (text != null) WriteString(writer, text);
+            else writer.Write((uint)field.Value);
+        }
+        writer.Write((byte)8);
+    }
+
+    private static void WriteString(BinaryWriter writer, string text)
+    {
+        writer.Write(Disk.Utf8.GetBytes(text));
+        writer.Write((byte)0);
+    }
+
+    private static bool IsOwned(ValveNode row, string name, string folder)
+    {
+        if (row == null) return false;
+        var exe = row.Get("Exe") as string;
+        return exe != null && String.Equals(exe.Trim('"'), Path.Combine(folder, name + ".exe"),
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static Installation UpdateTree(ValveNode tree, string folder, uint account, bool remove)
+    {
+        var menu = tree.Get("shortcuts") as ValveNode;
+        if (menu == null)
+        {
+            if (tree.Fields.Count != 0) throw new InvalidDataException("找不到 Steam 捷徑表。");
+            menu = new ValveNode();
+            tree.Add("shortcuts", menu);
+        }
+
+        var result = new Installation { Account = account, Shortcuts = new Dictionary<string, ulong>() };
+        var used = new HashSet<uint>(menu.Fields.Select(field => field.Value as ValveNode)
+            .Where(node => node != null).Select(node => node.Get("appid")).OfType<uint>());
+        int next = 0;
+        using (var random = RandomNumberGenerator.Create())
+        {
+            for (int i = 0; i < Product.Keys.Length; i++)
+            {
+                string name = Product.Names[i];
+                var owned = menu.Fields.Where(field => IsOwned(field.Value as ValveNode, name, folder)).ToList();
+                if (remove)
+                {
+                    foreach (ValveField field in owned) menu.Fields.Remove(field);
+                    continue;
+                }
+
+                uint id;
+                if (owned.Count == 1 && ((ValveNode)owned[0].Value).Get("appid") is uint)
+                    id = (uint)((ValveNode)owned[0].Value).Get("appid");
+                else
+                {
+                    if (owned.Count > 0) throw new InvalidDataException("發現重複的狀態捷徑。請先移除再安裝。");
+                    var bytes = new byte[4];
+                    do
+                    {
+                        random.GetBytes(bytes);
+                        id = BitConverter.ToUInt32(bytes, 0) | 0x80000000U;
+                    } while (!used.Add(id));
+
+                    var row = new ValveNode();
+                    row.Add("appid", id);
+                    row.Add("AppName", name);
+                    row.Add("Exe", "\"" + Path.Combine(folder, name + ".exe") + "\"");
+                    row.Add("StartDir", folder + Path.DirectorySeparatorChar);
+                    row.Add("icon", "");
+                    row.Add("ShortcutPath", "");
+                    row.Add("LaunchOptions", "");
+                    row.Add("IsHidden", 0U);
+                    row.Add("AllowDesktopConfig", 1U);
+                    row.Add("AllowOverlay", 0U);
+                    row.Add("OpenVR", 0U);
+                    row.Add("Devkit", 0U);
+                    row.Add("DevkitGameID", "");
+                    row.Add("DevkitOverrideAppID", 0U);
+                    row.Add("LastPlayTime", 0U);
+                    row.Add("FlatpakAppID", "");
+                    row.Add("sortas", "");
+                    row.Add("tags", new ValveNode());
+                    while (menu.Get(next.ToString()) != null) next++;
+                    menu.Add(next.ToString(), row);
+                    next++;
+                }
+                result.Shortcuts.Add(Product.Keys[i], ((ulong)id << 32) | 0x02000000UL);
+            }
+        }
+        return result;
+    }
+
+    internal static Installation Commit(string file, string folder, uint account, bool remove)
+    {
+        if (Product.ProcessRunning("steam"))
+            throw new InvalidOperationException("Steam 還在執行。請正常結束 Steam 後再試一次。");
+        byte[] original = File.Exists(file) ? File.ReadAllBytes(file) : null;
+        if (remove && original == null) return null;
+        ValveNode tree = original == null ? new ValveNode() : Parse(original);
+        var installation = UpdateTree(tree, folder, account, remove);
+        byte[] updated = Serialize(tree);
+        if (original != null && original.SequenceEqual(updated)) return installation;
+
+        string backup = original == null ? null : Path.Combine(Path.GetDirectoryName(file),
+            "shortcuts.nightreign-backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff") + ".vdf");
+        Disk.Replace(file, updated, () =>
+        {
+            if (Product.ProcessRunning("steam") ||
+                (original == null ? File.Exists(file) :
+                    !File.Exists(file) || !File.ReadAllBytes(file).SequenceEqual(original)))
+                throw new IOException("Steam 狀態或捷徑檔案已變動。請再試一次。");
+        }, backup);
+        return installation;
+    }
+}

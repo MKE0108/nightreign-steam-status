@@ -9,6 +9,7 @@ internal static class ReleaseChecks
     private static void Main(string[] args)
     {
         CheckShortcutLifecycle();
+        CheckLibraryVisibility();
         CheckTracker();
         CheckExpeditionTransitions();
 
@@ -68,12 +69,14 @@ internal static class ReleaseChecks
             var nextMinute = ExpeditionClock.At(1, 60);
             File.WriteAllText(marker, firstMinute.Key);
             File.SetLastWriteTimeUtc(marker, now);
-            Require(PhaseShortcut.IsCurrent(marker, firstMinute.Key, now), "fresh phase marker accepted");
-            Require(!PhaseShortcut.IsCurrent(marker, firstMinute.Key, now.AddSeconds(16)), "old phase marker expires");
+            Require(PhaseShortcut.ReadPhase(marker, now) == firstMinute.Key, "fresh phase marker accepted");
+            Require(PhaseShortcut.ReadPhase(marker, now.AddSeconds(16)) == null, "old phase marker expires");
+            File.WriteAllText(marker, "");
+            File.SetLastWriteTimeUtc(marker, now);
+            Require(PhaseShortcut.ReadPhase(marker, now) == "", "empty marker tells the previous shortcut to exit");
             File.WriteAllText(marker, nextMinute.Key);
             File.SetLastWriteTimeUtc(marker, now);
-            Require(!PhaseShortcut.IsCurrent(marker, firstMinute.Key, now) &&
-                PhaseShortcut.IsCurrent(marker, nextMinute.Key, now), "next minute takes over the phase marker");
+            Require(PhaseShortcut.ReadPhase(marker, now) == nextMinute.Key, "next minute takes over the phase marker");
         }
         finally
         {
@@ -81,6 +84,34 @@ internal static class ReleaseChecks
             Directory.Delete(temp);
         }
         Console.WriteLine("Install, reinstall, backup, removal and phase expiry verified against isolated test files.");
+    }
+
+    private static void CheckLibraryVisibility()
+    {
+        string json = "{\"favorite\":{\"id\":\"favorite\",\"added\":[400],\"removed\":[]},"
+            + "\"hidden\":{\"id\":\"hidden\",\"added\":[432,4026531839],\"removed\":[170,777]}}";
+        string escaped = json.Replace("\"", "\\\"");
+        string config = "\"UserLocalConfigStore\"\r\n{\r\n\t\"WebStorage\"\r\n\t{\r\n"
+            + "\t\t\"user-collections\"\t\t\"" + escaped + "\"\r\n\t}\r\n\t\"Other\"\t\t\"unchanged\"\r\n}\r\n";
+        var original = Disk.Utf8.GetBytes(config);
+        var oldIds = new System.Collections.Generic.HashSet<uint> { 4026531839U, 777U };
+        var newIds = new System.Collections.Generic.HashSet<uint> { 4026531840U, 4026531841U };
+        var installed = LibraryVisibility.Update(original, oldIds, newIds);
+        var result = Disk.Utf8.GetString(installed);
+        Require(result.Contains(@"\""added\"":[432,4026531840,4026531841]") &&
+            result.Contains(@"\""removed\"":[170]"), "only tool IDs updated in Steam's hidden collection");
+        Require(result.Contains(@"\""favorite\"":{\""id\"":\""favorite\"",\""added\"":[400]") &&
+            result.Contains("\"Other\"\t\t\"unchanged\""), "other collection and settings retained");
+        Require(ReferenceEquals(installed, LibraryVisibility.Update(installed, newIds, newIds)), "repair is idempotent");
+
+        var none = new System.Collections.Generic.HashSet<uint>();
+        var removed = LibraryVisibility.Update(installed, newIds, none);
+        Require(Disk.Utf8.GetString(removed).Contains(@"\""added\"":[432]"), "uninstall retains other hidden games");
+        var fresh = LibraryVisibility.Update(null, none, newIds);
+        Require(Disk.Utf8.GetString(fresh).Contains("\"WebStorage\"") &&
+            Disk.Utf8.GetString(fresh).Contains(@"\""added\"":[4026531840,4026531841]"),
+            "fresh setup creates the hidden collection");
+        Console.WriteLine("Hidden shortcuts verified with existing, fresh and removed installations.");
     }
 
     private static void CheckTracker()

@@ -180,6 +180,21 @@ internal static class ShortcutStore
         return result;
     }
 
+    private static HashSet<uint> OwnedIds(ValveNode tree, string folder)
+    {
+        var menu = tree.Get("shortcuts") as ValveNode;
+        var names = Product.LegacyNames.Concat(ExpeditionClock.Statuses.Select(status => status.Key));
+        var ids = new HashSet<uint>();
+        if (menu == null) return ids;
+        foreach (var field in menu.Fields)
+        {
+            var row = field.Value as ValveNode;
+            if (names.Any(name => IsOwned(row, name, folder)) && row.Get("appid") is uint)
+                ids.Add((uint)row.Get("appid"));
+        }
+        return ids;
+    }
+
     internal static Installation Commit(string file, string folder, uint account, bool remove)
     {
         if (Product.ProcessRunning("steam"))
@@ -187,19 +202,43 @@ internal static class ShortcutStore
         byte[] original = File.Exists(file) ? File.ReadAllBytes(file) : null;
         if (remove && original == null) return null;
         ValveNode tree = original == null ? new ValveNode() : Parse(original);
+        var previousIds = OwnedIds(tree, folder);
         var installation = UpdateTree(tree, folder, account, remove);
         byte[] updated = Serialize(tree);
-        if (original != null && original.SequenceEqual(updated)) return installation;
+        string directory = Path.GetDirectoryName(file);
+        string library = Path.Combine(directory, "localconfig.vdf");
+        byte[] oldLibrary = File.Exists(library) ? File.ReadAllBytes(library) : null;
+        var installedIds = new HashSet<uint>(installation.Shortcuts.Values.Select(id => (uint)(id >> 32)));
+        byte[] newLibrary = LibraryVisibility.Update(oldLibrary, previousIds, installedIds);
+        string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff");
+        bool visibilityChanged = !ReferenceEquals(oldLibrary, newLibrary);
+        if (visibilityChanged)
+            Disk.Replace(library, newLibrary, () => CheckUnchanged(library, oldLibrary),
+                oldLibrary == null ? null : Path.Combine(directory, "localconfig.nightreign-backup-" + stamp + ".vdf"));
 
-        string backup = original == null ? null : Path.Combine(Path.GetDirectoryName(file),
-            "shortcuts.nightreign-backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff") + ".vdf");
-        Disk.Replace(file, updated, () =>
+        try
         {
-            if (Product.ProcessRunning("steam") ||
-                (original == null ? File.Exists(file) :
-                    !File.Exists(file) || !File.ReadAllBytes(file).SequenceEqual(original)))
-                throw new IOException("Steam 狀態或捷徑檔案已變動。請再試一次。");
-        }, backup);
+            if (original == null || !original.SequenceEqual(updated))
+                Disk.Replace(file, updated, () => CheckUnchanged(file, original),
+                    original == null ? null : Path.Combine(directory, "shortcuts.nightreign-backup-" + stamp + ".vdf"));
+        }
+        catch
+        {
+            if (visibilityChanged && !Product.ProcessRunning("steam") && File.Exists(library) &&
+                File.ReadAllBytes(library).SequenceEqual(newLibrary))
+            {
+                if (oldLibrary == null) File.Delete(library);
+                else Disk.Replace(library, oldLibrary);
+            }
+            throw;
+        }
         return installation;
+    }
+
+    private static void CheckUnchanged(string file, byte[] original)
+    {
+        if (Product.ProcessRunning("steam") ||
+            (original == null ? File.Exists(file) : !File.Exists(file) || !File.ReadAllBytes(file).SequenceEqual(original)))
+            throw new IOException("Steam 狀態或設定檔已變動。請再試一次。");
     }
 }

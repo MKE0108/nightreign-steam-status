@@ -124,6 +124,8 @@ internal sealed class Tracker : ApplicationContext
     private readonly BannerReader reader;
     private string current = "";
     private double retryAt;
+    private bool currentSeen;
+    private bool retiring;
     private double lastFallback = -10;
     private double lastEndCheck = -10;
     private bool ended;
@@ -174,31 +176,29 @@ internal sealed class Tracker : ApplicationContext
     private void Publish(StageStatus status)
     {
         if (ended) return;
-        if (status == null)
-        {
-            if (current.Length != 0) File.WriteAllText(Product.Marker, "", Disk.Utf8);
-            current = "";
-            tray.Text = Product.Caption + " | 等待出擊";
-            return;
-        }
-
-        var steam = SteamSession.Read();
-        if (!steam.LoggedIn || steam.Account != installation.Account)
-        {
-            Publish(null);
-            tray.Text = Product.Caption + " | 等待 Steam 登入";
-            return;
-        }
+        var steam = status == null ? null : SteamSession.Read();
+        bool waitingForSteam = steam != null && (!steam.LoggedIn || steam.Account != installation.Account);
+        if (waitingForSteam) status = null;
 
         double now = clock.Elapsed.TotalSeconds;
+        if ((retiring || status == null || current != status.Key) && !RetireCurrent(now)) return;
+        if (status == null)
+        {
+            tray.Text = Product.Caption + (waitingForSteam ? " | 等待 Steam 登入" : " | 等待出擊");
+            return;
+        }
+
         if (current == status.Key)
         {
             if (File.Exists(Product.Marker)) File.SetLastWriteTimeUtc(Product.Marker, DateTime.UtcNow);
             else File.WriteAllText(Product.Marker, status.Key, Disk.Utf8);
-            if (now >= retryAt && !Product.ProcessRunning(status.Key))
+            bool running = Product.ProcessRunning(current);
+            currentSeen |= running;
+            if (now >= retryAt && !running)
             {
+                currentSeen = false;
                 retryAt = now + 15;
-                steam.Launch(installation.Shortcuts[status.Key]);
+                steam.Launch(installation.Shortcuts[current]);
             }
             return;
         }
@@ -208,6 +208,27 @@ internal sealed class Tracker : ApplicationContext
         steam.Launch(installation.Shortcuts[status.Key]);
         current = status.Key;
         tray.Text = status.Text;
+    }
+
+    private bool RetireCurrent(double now)
+    {
+        if (current.Length == 0) return true;
+        if (!retiring)
+        {
+            File.WriteAllText(Product.Marker, "", Disk.Utf8);
+            retiring = true;
+        }
+        if (Product.ProcessRunning(current))
+        {
+            currentSeen = true;
+            return false;
+        }
+        // A Steam launch request can still be pending before the process appears.
+        if (!currentSeen && now < retryAt) return false;
+        current = "";
+        currentSeen = false;
+        retiring = false;
+        return true;
     }
 
     private async void Tick(object sender, EventArgs args)

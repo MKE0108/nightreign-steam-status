@@ -2,7 +2,7 @@
 
 在 Steam 好友名單顯示《艾爾登法環：黑夜君臨》的遠征日數與當日經過時間。支援 Windows 10／11、Steam 桌面用戶端。
 
-- **[下載分鐘顯示預覽版（單一 EXE）](https://github.com/MKE0108/nightreign-steam-status/releases/download/v1.1.0-preview.2/NightreignSteamStatus.exe)**
+- **[下載分鐘顯示預覽版（單一 EXE）](https://github.com/MKE0108/nightreign-steam-status/releases/download/v1.1.0-preview.3/NightreignSteamStatus.exe)**
 - [下載最新穩定版](https://github.com/MKE0108/nightreign-steam-status/releases/latest/download/NightreignSteamStatus.exe)
 
 ## 三步開始
@@ -19,7 +19,7 @@
 - 偵測到 `DAY I / II / III` 時，從當日 0 分鐘開始計時。滿 60 分鐘顯示「60+ 分鐘」。
 - 自動辨識需要遊戲在前景，且日數標題可見。畫面被蓋住、重新連線跳過標題，或正在結果畫面時，也可以從系統匣手動選擇日數或清除顯示。
 - 工具會用 Windows 內建 OCR 讀取一小塊本機畫面。若 Windows 沒有可用的 OCR 語言，請從語言設定安裝英文或繁體中文的文字辨識功能。
-- 預覽版會設定 183 個標為隱藏的非 Steam 捷徑，每分鐘切換一次以更新好友狀態。好友是否收到遊戲啟動通知由他們的 Steam 設定決定。實際遠征中的換分鐘、好友名單更新和焦點行為仍待驗證。
+- 預覽版會把 183 個計時捷徑放進 Steam 的「檢視 → 隱藏的遊戲」。每分鐘切換時，工具先結束上一個輔助程序。好友是否收到遊戲啟動通知由他們的 Steam 設定決定。實際遠征中的好友名單更新和焦點行為仍待驗證。
 - 移除或回到穩定版前，先在系統匣選「結束追蹤」，再用預覽版按「移除 Steam 設定」。
 
 ## English quick start

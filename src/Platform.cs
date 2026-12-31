@@ -8,8 +8,8 @@ using Microsoft.Win32;
 
 internal static class Product
 {
-    internal const string Version = "1.2.3";
-    internal const string Caption = "黑夜君臨 Steam 狀態";
+    internal const string Version = "1.2.4";
+    internal static string Caption { get { return UiLanguage.Text("黑夜君臨 Steam 狀態", "Nightreign Steam Status"); } }
     internal const string TrackerMutex = @"Local\NightreignSteamStatus";
     internal const string TrackerStopEvent = @"Local\NightreignSteamStatus-Stop";
     internal static readonly string Home = Path.Combine(
@@ -105,12 +105,12 @@ internal sealed class SteamSession
     {
         if (String.IsNullOrEmpty(DirectoryPath) || account == 0 ||
             !File.Exists(Path.Combine(DirectoryPath, "steam.exe")))
-            throw new InvalidOperationException("找不到可用的 Steam 安裝或玩家帳號。");
+            throw new InvalidOperationException(UiLanguage.Text("找不到可用的 Steam 安裝或玩家帳號。", "Could not find Steam or the configured account."));
 
         string folder = Path.Combine(DirectoryPath, "userdata", account.ToString(
             System.Globalization.CultureInfo.InvariantCulture), "config");
         if (!Directory.Exists(folder))
-            throw new DirectoryNotFoundException("找不到這個 Steam 帳號的本機設定資料夾。");
+            throw new DirectoryNotFoundException(UiLanguage.Text("找不到這個 Steam 帳號的本機設定資料夾。", "Could not find the local settings folder for this Steam account."));
         return Path.Combine(folder, "shortcuts.vdf");
     }
 
@@ -135,8 +135,8 @@ internal sealed class SteamSession
 
     internal void RequestExit()
     {
-        if (!LoggedIn) throw new InvalidOperationException("請先確認 Steam 帳號仍在登入狀態，或正常退出 Steam。");
-        if (HasRunningGame()) throw new InvalidOperationException("請先結束正在執行的遊戲，再移除追蹤工具。");
+        if (!LoggedIn) throw new InvalidOperationException(UiLanguage.Text("請先確認 Steam 帳號仍在登入狀態，或正常退出 Steam。", "Make sure Steam is signed in, or exit Steam normally."));
+        if (HasRunningGame()) throw new InvalidOperationException(UiLanguage.Text("請先結束正在執行的遊戲，再移除追蹤工具。", "Close the running game before changing the tracker setup."));
         StartClient("-shutdown");
     }
 
@@ -154,7 +154,7 @@ internal sealed class SteamSession
     private void StartClient(string arguments)
     {
         if (String.IsNullOrWhiteSpace(DirectoryPath) || !File.Exists(Path.Combine(DirectoryPath, "steam.exe")))
-            throw new InvalidOperationException("請先安裝 Steam，再按一鍵安裝。");
+            throw new InvalidOperationException(UiLanguage.Text("請先安裝 Steam，再按一鍵安裝。", "Install Steam first, then use One-click install."));
         using (Process.Start(new ProcessStartInfo(Path.Combine(DirectoryPath, "steam.exe"), arguments)
         {
             UseShellExecute = false,
@@ -168,6 +168,9 @@ internal sealed class Installation
 {
     public uint Account { get; set; }
     public Dictionary<string, ulong> Shortcuts { get; set; }
+    public string Language { get; set; }
+
+    internal string StatusLanguage { get { return Language ?? UiLanguage.Traditional; } }
 
     internal bool IsValid()
     {

@@ -34,7 +34,7 @@ $common = @(
     "/reference:$framework\System.Runtime.WindowsRuntime.dll",
     "/reference:$WindowsMetadata"
 )
-$files = @('Program.cs', 'Platform.cs', 'ShortcutStore.cs', 'LibraryVisibility.cs', 'ExpeditionClock.cs', 'Tracker.cs', 'NightreignScreen.cs', 'LobbyHud.cs') |
+$files = @('Program.cs', 'Platform.cs', 'UiLanguage.cs', 'ShortcutStore.cs', 'LibraryVisibility.cs', 'ExpeditionClock.cs', 'Tracker.cs', 'NightreignScreen.cs', 'LobbyHud.cs') |
     ForEach-Object { Join-Path $source $_ }
 & $compiler /nologo /target:winexe /optimize+ "/out:$phase" (Join-Path $source 'PhaseShortcut.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Phase shortcut compilation failed.' }

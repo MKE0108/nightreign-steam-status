@@ -5,12 +5,20 @@ using System.Linq;
 internal sealed class StageStatus
 {
     internal readonly string Key;
-    internal readonly string Text;
+    private readonly int minute;
 
     internal StageStatus(int minute)
     {
+        this.minute = minute;
         Key = "run-m" + minute.ToString("D2", CultureInfo.InvariantCulture);
-        Text = "黑夜君臨・遊戲內（" + minute.ToString(CultureInfo.InvariantCulture) + " 分鐘）";
+    }
+
+    internal string Title(string language)
+    {
+        string minutes = minute.ToString(CultureInfo.InvariantCulture);
+        return language == UiLanguage.English
+            ? "Nightreign · In game (" + minutes + " min)"
+            : "黑夜君臨・遊戲內（" + minutes + " 分鐘）";
     }
 }
 

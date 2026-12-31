@@ -27,6 +27,13 @@ internal sealed class ValveNode
     {
         Fields.Add(new ValveField(name, value));
     }
+
+    internal void Set(string name, object value)
+    {
+        int index = Fields.FindIndex(field => field.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (index < 0) Add(name, value);
+        else Fields[index] = new ValveField(Fields[index].Name, value);
+    }
 }
 
 internal static class ShortcutStore
@@ -35,20 +42,20 @@ internal static class ShortcutStore
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     internal static ValveNode Parse(byte[] data)
     {
-        if (data.Length > 16 * 1024 * 1024) throw new InvalidDataException("Steam 捷徑檔案太大。");
+        if (data.Length > 16 * 1024 * 1024) throw new InvalidDataException(UiLanguage.Text("Steam 捷徑檔案太大。", "The Steam shortcuts file is too large."));
         using (var stream = new MemoryStream(data, false))
         using (var reader = new BinaryReader(stream, Disk.Utf8))
         {
             var root = ReadNode(reader, 0);
             if (stream.Position != stream.Length)
-                throw new InvalidDataException("Steam 捷徑資料結尾格式不符。");
+                throw new InvalidDataException(UiLanguage.Text("Steam 捷徑資料結尾格式不符。", "The Steam shortcuts file has an unexpected ending."));
             return root;
         }
     }
 
     private static ValveNode ReadNode(BinaryReader reader, int depth)
     {
-        if (depth > 24) throw new InvalidDataException("Steam 捷徑資料結構過深。");
+        if (depth > 24) throw new InvalidDataException(UiLanguage.Text("Steam 捷徑資料結構過深。", "The Steam shortcuts file is nested too deeply."));
         var node = new ValveNode();
         while (true)
         {
@@ -60,7 +67,7 @@ internal static class ShortcutStore
                 case 0: node.Add(key, ReadNode(reader, depth + 1)); break;
                 case 1: node.Add(key, ReadString(reader)); break;
                 case 2: node.Add(key, reader.ReadUInt32()); break;
-                default: throw new InvalidDataException("此 Steam 版本的捷徑格式尚未支援。");
+                default: throw new InvalidDataException(UiLanguage.Text("此 Steam 版本的捷徑格式尚未支援。", "This Steam shortcut format is unsupported."));
             }
         }
     }
@@ -127,17 +134,20 @@ internal static class ShortcutStore
             Product.LegacyNames.Any(key => name.Equals(key + ".exe", StringComparison.OrdinalIgnoreCase));
     }
 
-    internal static Installation UpdateTree(ValveNode tree, string folder, uint account, bool remove)
+    internal static Installation UpdateTree(ValveNode tree, string folder, uint account, bool remove,
+        string language = null)
     {
         var menu = tree.Get("shortcuts") as ValveNode;
         if (menu == null)
         {
-            if (tree.Fields.Count != 0) throw new InvalidDataException("找不到 Steam 捷徑表。");
+            if (tree.Fields.Count != 0) throw new InvalidDataException(UiLanguage.Text("找不到 Steam 捷徑表。", "Could not find the Steam shortcuts list."));
             menu = new ValveNode();
             tree.Add("shortcuts", menu);
         }
 
-        var result = new Installation { Account = account, Shortcuts = new Dictionary<string, ulong>() };
+        var result = new Installation {
+            Account = account, Shortcuts = new Dictionary<string, ulong>(), Language = language ?? UiLanguage.Current
+        };
         menu.Fields.RemoveAll(field => IsLegacy(field.Value as ValveNode, folder));
         var used = new HashSet<uint>(menu.Fields.Select(field => field.Value as ValveNode)
             .Where(node => node != null).Select(node => node.Get("appid")).OfType<uint>());
@@ -156,10 +166,14 @@ internal static class ShortcutStore
 
                 uint id;
                 if (owned.Count == 1 && ((ValveNode)owned[0].Value).Get("appid") is uint)
-                    id = (uint)((ValveNode)owned[0].Value).Get("appid");
+                {
+                    var row = (ValveNode)owned[0].Value;
+                    id = (uint)row.Get("appid");
+                    row.Set("AppName", status.Title(result.StatusLanguage));
+                }
                 else
                 {
-                    if (owned.Count > 0) throw new InvalidDataException("發現重複的狀態捷徑。請先移除再安裝。");
+                    if (owned.Count > 0) throw new InvalidDataException(UiLanguage.Text("發現重複的狀態捷徑。請先移除再安裝。", "Duplicate tracker shortcuts found. Remove the setup and install again."));
                     var bytes = new byte[4];
                     do
                     {
@@ -169,7 +183,7 @@ internal static class ShortcutStore
 
                     var row = new ValveNode();
                     row.Add("appid", id);
-                    row.Add("AppName", status.Text);
+                    row.Add("AppName", status.Title(result.StatusLanguage));
                     row.Add("Exe", "\"" + Path.Combine(folder, name + ".exe") + "\"");
                     row.Add("StartDir", folder + Path.DirectorySeparatorChar);
                     row.Add("icon", "");
@@ -216,7 +230,7 @@ internal static class ShortcutStore
     {
         Func<bool> isRunning = steamRunning ?? (() => Product.ProcessRunning("steam"));
         if (isRunning())
-            throw new InvalidOperationException("Steam 還在執行。請正常結束 Steam 後再試一次。");
+            throw new InvalidOperationException(UiLanguage.Text("Steam 還在執行。請正常結束 Steam 後再試一次。", "Steam is running. Exit Steam normally and try again."));
         byte[] original = File.Exists(file) ? File.ReadAllBytes(file) : null;
         if (remove && original == null) return null;
         ValveNode tree = original == null ? new ValveNode() : Parse(original);
@@ -257,6 +271,6 @@ internal static class ShortcutStore
     {
         if (steamRunning() ||
             (original == null ? File.Exists(file) : !File.Exists(file) || !File.ReadAllBytes(file).SequenceEqual(original)))
-            throw new IOException("Steam 狀態或設定檔已變動。請再試一次。");
+            throw new IOException(UiLanguage.Text("Steam 狀態或設定檔已變動。請再試一次。", "Steam or its settings changed during setup. Try again."));
     }
 }

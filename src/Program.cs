@@ -25,7 +25,7 @@ internal static class Program
                 {
                     if (!created) return;
                     var config = ReadInstallation();
-                    if (config == null) throw new InvalidOperationException("請先完成 Steam 設定。");
+                    if (config == null) throw new InvalidOperationException(UiLanguage.Text("請先完成 Steam 設定。", "Set up Steam tracking first."));
                     using (var tracker = new Tracker(config)) Application.Run(tracker);
                 }
                 return;
@@ -36,7 +36,7 @@ internal static class Program
             {
                 if (!managerCreated)
                 {
-                    MessageBox.Show("設定視窗已開啟。", Product.Caption);
+                    MessageBox.Show(UiLanguage.Text("設定視窗已開啟。", "The settings window is already open."), Product.Caption);
                     return;
                 }
                 Application.Run(new SetupWindow());
@@ -116,7 +116,7 @@ internal static class Program
 
         using (var asset = typeof(Program).Assembly.GetManifestResourceStream("PhaseShortcut.exe"))
         {
-            if (asset == null) throw new InvalidOperationException("安裝包缺少階段程式。請重新下載。");
+            if (asset == null) throw new InvalidOperationException(UiLanguage.Text("安裝包缺少階段程式。請重新下載。", "The download is missing its tracker helper. Download it again."));
             using (var buffer = new MemoryStream())
             {
                 asset.CopyTo(buffer);
@@ -136,6 +136,10 @@ internal static class Program
 
 internal sealed class SetupWindow : Form
 {
+    private readonly Label title;
+    private readonly Label intro;
+    private readonly Label version;
+    private readonly ComboBox language;
     private readonly Label summary;
     private readonly Label steps;
     private readonly Button install;
@@ -171,23 +175,35 @@ internal sealed class SetupWindow : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 49));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 47));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
-        var title = new Label { Text = Product.Caption, Dock = DockStyle.Fill, Font = new Font(Font.FontFamily, 21F, FontStyle.Bold) };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 35));
+        title = new Label { Dock = DockStyle.Fill, Font = new Font(Font.FontFamily, 21F, FontStyle.Bold) };
+        intro = new Label { ForeColor = Color.LightSlateGray, Dock = DockStyle.Fill };
         layout.Controls.Add(title);
-        layout.Controls.Add(new Label { Text = "在 Steam 好友名單顯示本局遠征時間", ForeColor = Color.LightSlateGray, Dock = DockStyle.Fill });
+        layout.Controls.Add(intro);
         summary = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Font.FontFamily, 11F, FontStyle.Bold) };
         steps = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
         layout.Controls.Add(summary);
         layout.Controls.Add(steps);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
-        install = CreateButton("一鍵安裝", BeginInstall, true, 154);
-        start = CreateButton("開始追蹤", StartTracking, false, 111);
-        remove = CreateButton("一鍵移除", BeginRemoval, false, 149);
-        cancel = CreateButton("取消等待", CancelPending, false, 115);
+        install = CreateButton(BeginInstall, true, 154);
+        start = CreateButton(StartTracking, false, 111);
+        remove = CreateButton(BeginRemoval, false, 149);
+        cancel = CreateButton(CancelPending, false, 115);
         buttons.Controls.AddRange(new Control[] { install, start, remove, cancel });
         layout.Controls.Add(buttons);
-        layout.Controls.Add(new Label { Text = "v" + Product.Version + "  ·  本機畫面辨識", Dock = DockStyle.Fill, ForeColor = Color.LightSlateGray });
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118));
+        version = new Label { Dock = DockStyle.Fill, ForeColor = Color.LightSlateGray, TextAlign = ContentAlignment.MiddleLeft };
+        language = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Language / 語言" };
+        language.Items.AddRange(new object[] { "繁體中文", "English" });
+        language.SelectedIndex = UiLanguage.Current == UiLanguage.English ? 1 : 0;
+        language.SelectionChangeCommitted += (sender, args) => Execute(ChangeLanguage);
+        footer.Controls.Add(version, 0, 0);
+        footer.Controls.Add(language, 1, 0);
+        layout.Controls.Add(footer);
         Controls.Add(layout);
+        ApplyLanguage();
 
         poll.Tick += (sender, args) => UpdateState();
         FormClosing += (sender, args) => {
@@ -198,10 +214,27 @@ internal sealed class SetupWindow : Form
         poll.Start();
     }
 
-    private Button CreateButton(string text, Action action, bool primary, int width)
+    private void ChangeLanguage()
+    {
+        UiLanguage.Set(language.SelectedIndex == 1 ? UiLanguage.English : UiLanguage.Traditional);
+        message = null;
+        ApplyLanguage();
+    }
+
+    private void ApplyLanguage()
+    {
+        Text = title.Text = Product.Caption;
+        intro.Text = UiLanguage.Text("在 Steam 好友名單顯示本局遠征時間", "Show your expedition time in Steam Friends.");
+        version.Text = "v" + Product.Version + UiLanguage.Text("  ·  本機畫面辨識", "  ·  Local screen detection");
+        start.Text = UiLanguage.Text("開始追蹤", "Start tracking");
+        remove.Text = UiLanguage.Text("一鍵移除", "One-click removal");
+        cancel.Text = UiLanguage.Text("取消等待", "Cancel");
+    }
+
+    private Button CreateButton(Action action, bool primary, int width)
     {
         var button = new Button {
-            Text = text, Width = width, Height = 36, FlatStyle = FlatStyle.Flat, ForeColor = Color.WhiteSmoke,
+            Width = width, Height = 36, FlatStyle = FlatStyle.Flat, ForeColor = Color.WhiteSmoke,
             BackColor = primary ? Color.FromArgb(38, 101, 185) : Color.FromArgb(43, 58, 75),
             UseVisualStyleBackColor = false
         };
@@ -228,7 +261,7 @@ internal sealed class SetupWindow : Form
         var installed = Program.ReadStoredInstallation();
         uint account = steam.LoggedIn ? steam.Account : installed == null ? 0 : installed.Account;
         if (installed != null && installed.Account != account)
-            throw new InvalidOperationException("這台電腦已設定另一個 Steam 帳號。請先移除舊的 Steam 設定。");
+            throw new InvalidOperationException(UiLanguage.Text("這台電腦已設定另一個 Steam 帳號。請先移除舊的 Steam 設定。", "Tracking is set up for another Steam account. Remove that setup first."));
 
         BeginSetup(SetupAction.Install, account);
         if (account == 0) steam.Reopen();
@@ -292,7 +325,7 @@ internal sealed class SetupWindow : Form
 
     private void CommitPending()
     {
-        if (Program.TrackerRunning()) throw new InvalidOperationException("請先在系統匣結束追蹤。");
+        if (Program.TrackerRunning()) throw new InvalidOperationException(UiLanguage.Text("請先在系統匣結束追蹤。", "Stop the tracker from the system tray first."));
         var steam = SteamSession.Read();
         string file = steam.ShortcutFile(pendingAccount);
         if (pending == SetupAction.Remove)
@@ -300,7 +333,7 @@ internal sealed class SetupWindow : Form
             ShortcutStore.Commit(file, Product.PhaseFolder, pendingAccount, true);
             File.Delete(Product.ManifestFile);
 
-            message = "已移除計時捷徑和隱藏清單項目。";
+            message = UiLanguage.Text("已移除計時捷徑和隱藏清單項目。", "The timer shortcuts were removed.");
         }
         else
         {
@@ -319,12 +352,12 @@ internal sealed class SetupWindow : Form
     {
         var installation = Program.ReadInstallation();
         var steam = SteamSession.Read();
-        if (installation == null) throw new InvalidOperationException("請先完成一鍵安裝。");
+        if (installation == null) throw new InvalidOperationException(UiLanguage.Text("請先完成一鍵安裝。", "Use One-click install first."));
         if (!steam.LoggedIn || steam.Account != installation.Account)
-            throw new InvalidOperationException("請開啟 Steam 並登入已設定的帳號。");
+            throw new InvalidOperationException(UiLanguage.Text("請開啟 Steam 並登入已設定的帳號。", "Open Steam and sign in to the account you set up."));
         if (Program.TrackerRunning())
         {
-            message = "追蹤器已在執行。可從系統匣查看或結束。";
+            message = UiLanguage.Text("追蹤器已在執行。可從系統匣查看或結束。", "The tracker is already running. Use the system tray to manage it.");
             return;
         }
 
@@ -334,7 +367,7 @@ internal sealed class SetupWindow : Form
             CreateNoWindow = true
         })) { }
         startWhenSteamReturns = false;
-        message = "追蹤已啟動，現在可以開啟《黑夜君臨》。";
+        message = UiLanguage.Text("追蹤已啟動，現在可以開啟《黑夜君臨》。", "Tracking started. You can open Nightreign now.");
     }
 
     private void UpdateState(bool allowCommit = true)
@@ -360,25 +393,28 @@ internal sealed class SetupWindow : Form
             install.Visible = start.Visible = remove.Visible = !busy;
             cancel.Visible = busy;
             cancel.Enabled = !WaitingForAutomaticExit();
-            install.Text = installation == null ? "一鍵安裝" : "一鍵更新／修復";
+            language.Enabled = !busy && !startWhenSteamReturns;
+            install.Text = installation == null ? UiLanguage.Text("一鍵安裝", "One-click install") : UiLanguage.Text("一鍵更新／修復", "Update or repair");
             start.Enabled = sameAccount && File.Exists(Product.InstalledApp);
             remove.Enabled = File.Exists(Product.ManifestFile);
             if (busy)
             {
-                summary.Text = pending == SetupAction.Remove ? "正在移除計時捷徑" : "正在安裝";
+                summary.Text = pending == SetupAction.Remove ? UiLanguage.Text("正在移除計時捷徑", "Removing timer shortcuts") : UiLanguage.Text("正在安裝", "Installing");
                 steps.Text = SetupInstructions(steam, tracker, gameRunning);
             }
             else if (installation == null)
             {
-                summary.Text = "尚未設定";
-                steps.Text = message ?? "按「一鍵安裝」。工具會設定 Steam 捷徑並自動開始追蹤。";
+                summary.Text = UiLanguage.Text("尚未設定", "Not set up");
+                steps.Text = message ?? UiLanguage.Text("按「一鍵安裝」。工具會設定 Steam 捷徑並自動開始追蹤。", "Choose One-click install. The tool sets up Steam shortcuts and starts tracking.");
             }
             else
             {
-                summary.Text = tracker ? "追蹤器執行中" : sameAccount ? "可以開始追蹤" : "等待 Steam 登入";
-                steps.Text = message ?? (sameAccount || tracker
-                    ? "偵測到 DAY I 後開始計時，每分鐘更新好友名單。\n「一鍵移除」會停止追蹤並重開 Steam，以移除計時捷徑。"
-                    : "請開啟 Steam 並登入剛才設定的帳號。");
+                summary.Text = tracker ? UiLanguage.Text("追蹤器執行中", "Tracker running") : sameAccount ? UiLanguage.Text("可以開始追蹤", "Ready to track") : UiLanguage.Text("等待 Steam 登入", "Waiting for Steam sign-in");
+                steps.Text = message ?? (installation.StatusLanguage != UiLanguage.Current
+                    ? UiLanguage.Text("按「一鍵更新／修復」同步 Steam 好友狀態的語言。", "Choose Update or repair to apply the selected language to your Steam status.")
+                    : (sameAccount || tracker
+                    ? UiLanguage.Text("偵測到 DAY I 後開始計時，每分鐘更新好友名單。\n「一鍵移除」會停止追蹤並重開 Steam，以移除計時捷徑。", "The timer starts at DAY I and updates Steam Friends every minute.\nOne-click removal stops the tracker and removes its shortcuts.")
+                    : UiLanguage.Text("請開啟 Steam 並登入剛才設定的帳號。", "Open Steam and sign in to the account you just set up.")));
             }
         }
         catch (Exception error)
@@ -388,7 +424,7 @@ internal sealed class SetupWindow : Form
             message = error.Message;
             install.Visible = start.Visible = remove.Visible = true;
             cancel.Visible = false;
-            summary.Text = "設定需要重新確認";
+            summary.Text = UiLanguage.Text("設定需要重新確認", "Setup needs attention");
             steps.Text = message;
         }
     }
@@ -397,16 +433,16 @@ internal sealed class SetupWindow : Form
     {
         if (tracker)
             return DateTime.UtcNow - waitStarted < TimeSpan.FromSeconds(5)
-                ? "正在結束背景追蹤。"
-                : "請在系統匣結束舊版追蹤，工具會繼續處理。";
-        if (gameRunning) return "等正在執行的遊戲結束後，工具會自動重開 Steam。";
-        if (WaitingForAutomaticExit()) return "正在正常關閉 Steam，處理完設定後會重新開啟。";
+                ? UiLanguage.Text("正在結束背景追蹤。", "Stopping the background tracker.")
+                : UiLanguage.Text("請在系統匣結束舊版追蹤，工具會繼續處理。", "Stop the old tracker from the system tray to continue.");
+        if (gameRunning) return UiLanguage.Text("等正在執行的遊戲結束後，工具會自動重開 Steam。", "The tool will restart Steam once the running game closes.");
+        if (WaitingForAutomaticExit()) return UiLanguage.Text("正在正常關閉 Steam，處理完設定後會重新開啟。", "Closing Steam. It will reopen when setup finishes.");
         if (steamToReopen != null)
-            return "Steam 還在執行。請處理 Steam 的提示，或從 Steam 選單選「退出」。";
+            return UiLanguage.Text("Steam 還在執行。請處理 Steam 的提示，或從 Steam 選單選「退出」。", "Steam is still running. Respond to its prompt or choose Exit from the Steam menu.");
         if (!steam.LoggedIn && pending == SetupAction.Install)
-            return "請在 Steam 登入，工具會接著完成安裝。";
+            return UiLanguage.Text("請在 Steam 登入，工具會接著完成安裝。", "Sign in to Steam to continue setup.");
         if (!steam.LoggedIn || steam.Account != pendingAccount)
-            return "請從目前的 Steam 選單選「退出」，工具會移除原帳號的計時捷徑。";
-        return "正在準備 Steam 設定。";
+            return UiLanguage.Text("請從目前的 Steam 選單選「退出」，工具會移除原帳號的計時捷徑。", "Choose Exit in Steam to remove shortcuts from the previously configured account.");
+        return UiLanguage.Text("正在準備 Steam 設定。", "Preparing Steam setup.");
     }
 }

@@ -26,7 +26,7 @@ internal static class ReleaseChecks
         var menu = new ValveNode();
         var other = new ValveNode();
         other.Add("appid", 0xfaaa0000U);
-        other.Add("AppName", ExpeditionClock.At(0).Text);
+        other.Add("AppName", ExpeditionClock.At(0).Title(UiLanguage.Traditional));
         other.Add("Exe", "\"D:\\Games\\a-different-app.exe\"");
         other.Add("tags", new ValveNode());
         tree.Add("shortcuts", menu);
@@ -47,19 +47,29 @@ internal static class ReleaseChecks
             previousMinute.Add("AppName", "黑夜君臨・第二日・60+ 分鐘");
             previousMinute.Add("Exe", "\"" + Path.Combine(folder, "day2-m60.exe") + "\"");
             menu.Add("2", previousMinute);
-            var installed = ShortcutStore.UpdateTree(tree, folder, 1, false);
+            var installed = ShortcutStore.UpdateTree(tree, folder, 1, false, UiLanguage.Traditional);
             Require(installed.IsValid() && installed.Shortcuts.Count == 60, "60 valid shortcut IDs");
             Require(menu.Fields.Count == 61 && ReferenceEquals(menu.Fields[0].Value, other), "existing same-name shortcut preserved");
             Require(menu.Fields.All(field => !ReferenceEquals(field.Value, legacy) && !ReferenceEquals(field.Value, previousMinute)),
                 "upgrade removes both previous shortcut formats");
             var rows = menu.Fields.Skip(1).Select(field => (ValveNode)field.Value).ToArray();
             Require(rows.Select(row => (string)row.Get("AppName"))
-                .SequenceEqual(ExpeditionClock.Statuses.Select(status => status.Text)), "shortcut display titles match elapsed times");
+                .SequenceEqual(ExpeditionClock.Statuses.Select(status => status.Title(UiLanguage.Traditional))), "shortcut display titles match elapsed times");
             Require(rows.All(row => (uint)row.Get("IsHidden") == 1U), "time shortcuts marked hidden in the library");
             var originalInstalled = ShortcutStore.Serialize(tree);
-            var repeated = ShortcutStore.UpdateTree(tree, folder, 1, false);
+            var repeated = ShortcutStore.UpdateTree(tree, folder, 1, false, UiLanguage.Traditional);
             Require(installed.Shortcuts.All(pair => repeated.Shortcuts[pair.Key] == pair.Value), "reinstall uses the same IDs");
             Require(originalInstalled.SequenceEqual(ShortcutStore.Serialize(tree)), "reinstall leaves menu unchanged");
+
+            var translated = ShortcutStore.UpdateTree(tree, folder, 1, false, UiLanguage.English);
+            Require(translated.StatusLanguage == UiLanguage.English && translated.Shortcuts.Count == 60 &&
+                installed.Shortcuts.All(pair => translated.Shortcuts[pair.Key] == pair.Value),
+                "language changes keep the same Steam shortcut IDs");
+            Require((string)other.Get("AppName") == ExpeditionClock.At(0).Title(UiLanguage.Traditional) &&
+                rows.Select(row => (string)row.Get("AppName"))
+                   .SequenceEqual(ExpeditionClock.Statuses.Select(status => status.Title(UiLanguage.English))),
+                "only tracker shortcuts are translated");
+            Require(new Installation().StatusLanguage == UiLanguage.Traditional, "previous installations retain their shortcut language");
 
             var file = Path.Combine(temp, "shortcuts.vdf");
             var backup = Path.Combine(temp, "backup.vdf");
@@ -181,7 +191,8 @@ internal static class ReleaseChecks
             !BannerReader.ParseStart("第三天") && !BannerReader.ParseStart("Today 11"),
             "only DAY I is a start banner");
         Require(ExpeditionClock.At(59.9).Key == "run-m00" &&
-            ExpeditionClock.At(60).Text == "黑夜君臨・遊戲內（1 分鐘）" &&
+            ExpeditionClock.At(60).Title(UiLanguage.Traditional) == "黑夜君臨・遊戲內（1 分鐘）" &&
+            ExpeditionClock.At(60).Title(UiLanguage.English) == "Nightreign · In game (1 min)" &&
             ExpeditionClock.At(3599.999).Key == "run-m59" &&
             ExpeditionClock.At(3600) == null, "minute rollover and one-hour expiry");
 

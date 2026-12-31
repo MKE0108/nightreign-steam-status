@@ -35,7 +35,7 @@ internal sealed class BannerReader
             if (engine != null) engines.Add(engine);
         }
         if (engines.Count == 0)
-            throw new InvalidOperationException("Windows 尚無可用 OCR 語言。請在 Windows 語言設定安裝英文或繁體中文的文字辨識。");
+            throw new InvalidOperationException(UiLanguage.Text("Windows 尚無可用 OCR 語言。請在 Windows 語言設定安裝英文或繁體中文的文字辨識。", "Windows text recognition is unavailable. Add English or Traditional Chinese text recognition in Windows language settings."));
     }
 
     internal static bool ParseStart(string text)
@@ -120,24 +120,24 @@ internal sealed class Tracker : ApplicationContext
         reader = new BannerReader();
         stopRequested = new EventWaitHandle(false, EventResetMode.ManualReset, Product.TrackerStopEvent);
         tray.Icon = SystemIcons.Information;
-        tray.Text = Product.Caption + " | 等待出擊";
+        tray.Text = Product.Caption + UiLanguage.Text(" | 等待出擊", " | Waiting for an expedition");
         tray.ContextMenuStrip = menu;
 
-        automatic = new ToolStripMenuItem("自動辨識") { Checked = true, CheckOnClick = true };
+        automatic = new ToolStripMenuItem(UiLanguage.Text("自動辨識", "Automatic detection")) { Checked = true, CheckOnClick = true };
         automatic.CheckedChanged += (sender, args) => { if (automatic.Checked) Reset(); };
         menu.Items.Add(automatic);
-        menu.Items.Add("從 0 分鐘開始", null, (sender, args) => {
+        menu.Items.Add(UiLanguage.Text("從 0 分鐘開始", "Start from 0 minutes"), null, (sender, args) => {
             if (!Product.ProcessRunning("nightreign")) return;
             double now = clock.Elapsed.TotalSeconds;
             expedition.Start(now);
             Publish(expedition.Status(now));
         });
 
-        menu.Items.Add("清除狀態", null, (sender, args) => Reset());
-        menu.Items.Add("開啟管理視窗", null, (sender, args) => {
+        menu.Items.Add(UiLanguage.Text("清除狀態", "Clear status"), null, (sender, args) => Reset());
+        menu.Items.Add(UiLanguage.Text("開啟管理視窗", "Open settings"), null, (sender, args) => {
             using (Process.Start(Product.InstalledApp)) { }
         });
-        menu.Items.Add("結束追蹤", null, (sender, args) => ExitThread());
+        menu.Items.Add(UiLanguage.Text("結束追蹤", "Stop tracking"), null, (sender, args) => ExitThread());
         var markerFolder = Path.GetDirectoryName(Product.Marker);
         Directory.CreateDirectory(markerFolder);
         File.WriteAllText(Product.Marker, "", Disk.Utf8);
@@ -164,7 +164,7 @@ internal sealed class Tracker : ApplicationContext
         if ((retiring || status == null || current != status.Key) && !RetireCurrent(now)) return;
         if (status == null)
         {
-            tray.Text = Product.Caption + (waitingForSteam ? " | 等待 Steam 登入" : " | 等待出擊");
+            tray.Text = Product.Caption + (waitingForSteam ? UiLanguage.Text(" | 等待 Steam 登入", " | Waiting for Steam sign-in") : UiLanguage.Text(" | 等待出擊", " | Waiting for an expedition"));
             return;
         }
 
@@ -187,7 +187,7 @@ internal sealed class Tracker : ApplicationContext
         retryAt = now + 15;
         steam.Launch(installation.Shortcuts[status.Key]);
         current = status.Key;
-        tray.Text = status.Text;
+        tray.Text = status.Title(installation.StatusLanguage);
     }
 
     private bool RetireCurrent(double now)
@@ -282,7 +282,7 @@ internal sealed class Tracker : ApplicationContext
             Product.LogError(error);
             automatic.Checked = false;
             Reset();
-            tray.Text = Product.Caption + " | 辨識暫停";
+            tray.Text = Product.Caption + UiLanguage.Text(" | 辨識暫停", " | Detection paused");
         }
         finally
         {

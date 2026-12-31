@@ -111,6 +111,7 @@ internal sealed class Tracker : ApplicationContext
     private bool retiring;
     private double lastFallback = -10;
     private double lastEndCheck = -10;
+    private double lastLobbyCheck = -10;
     private bool ended;
 
     internal Tracker(Installation installation)
@@ -227,6 +228,18 @@ internal sealed class Tracker : ApplicationContext
             }
 
             double now = clock.Elapsed.TotalSeconds;
+            if (expedition.IsRunning && now - lastLobbyCheck >= 1.4)
+            {
+                lastLobbyCheck = now;
+                using (var hud = NightreignScreen.CaptureLobbyHud())
+                {
+                    if (expedition.ObserveLobby(LobbyHud.IsVisible(hud)))
+                    {
+                        Publish(null);
+                        return;
+                    }
+                }
+            }
             if (automatic.Checked)
             {
                 using (var bitmap = NightreignScreen.Capture(false))

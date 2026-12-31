@@ -94,6 +94,11 @@ public static class NightreignScreen
             title ? .28 : .22, title ? .12 : .14, title);
     }
 
+    internal static Bitmap CaptureLobbyHud()
+    {
+        return CaptureRegion(.868, .917, .036, .049, false);
+    }
+
     public static Bitmap CaptureSummary()
     {
         return CaptureRegion(.025, .018, .38, .16, false);

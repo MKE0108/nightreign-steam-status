@@ -13,6 +13,7 @@ internal static class ReleaseChecks
         CheckRemovalCommit();
         CheckTracker();
         CheckExpeditionTransitions();
+        CheckLobbyEnd();
 
         if (args.Length > 0 && File.Exists(args[0])) CheckActualShortcutFile(args[0]);
         if (args.Length > 1 && Directory.Exists(args[1])) CheckActualBanners(args[1]);
@@ -241,6 +242,35 @@ internal static class ReleaseChecks
         expedition.ObserveStart(true, 3745);
         Require(expedition.Status(3745).Key == "run-m00", "reopening the game can establish a new run");
         Console.WriteLine("One-run clock verified across repeated banners, rollover, timeout and clearing.");
+    }
+
+    private static void CheckLobbyEnd()
+    {
+        var clock = new ExpeditionClock();
+        Require(!clock.ObserveLobby(true), "lobby does not start a timer");
+        clock.Start(30);
+        Require(!clock.ObserveLobby(true) && clock.IsRunning, "one lobby image does not stop the timer");
+        Require(!clock.ObserveLobby(false), "a missed image resets lobby confirmation");
+        Require(!clock.ObserveLobby(true) && clock.IsRunning, "confirmation requires consecutive images");
+        Require(clock.ObserveLobby(true) && clock.Status(36) == null, "confirmed lobby clears the active expedition");
+        clock.ObserveStart(true, 45);
+        clock.ObserveStart(true, 46);
+        Require(clock.Status(46).Key == "run-m00", "the next expedition starts after returning to the lobby");
+
+        Require(!LobbyHud.IsVisible(null), "no screen capture does not count as a lobby");
+        using (var image = new Bitmap(69, 53))
+        using (var graphics = Graphics.FromImage(image))
+        using (var font = new Font("Arial", 14))
+        {
+            graphics.Clear(Color.FromArgb(18, 23, 33));
+            Require(!LobbyHud.IsVisible(image), "a blank HUD strip is not a lobby");
+            graphics.DrawString("10485", font, Brushes.White, 13, 14);
+            Require(!LobbyHud.IsVisible(image), "currency digits without the icon are ignored");
+            graphics.Clear(Color.FromArgb(18, 23, 33));
+            graphics.DrawEllipse(Pens.White, 14, 13, 22, 22);
+            Require(!LobbyHud.IsVisible(image), "a plain bright circle is not the lobby icon");
+        }
+        Console.WriteLine("Lobby confirmation, timer clearing and non-icon rejection verified.");
     }
 
     private static void CheckActualShortcutFile(string fixture)

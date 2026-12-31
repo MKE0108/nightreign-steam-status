@@ -26,6 +26,7 @@ internal sealed class ExpeditionClock
     private double? startedAt;
     private double? candidateAt;
     private double? acceptedBannerAt;
+    private int lobbyReadings;
 
     internal bool IsRunning { get { return startedAt.HasValue; } }
     internal bool HasCandidate { get { return candidateAt.HasValue; } }
@@ -55,12 +56,22 @@ internal sealed class ExpeditionClock
     {
         startedAt = now;
         candidateAt = null;
+        lobbyReadings = 0;
+    }
+
+    internal bool ObserveLobby(bool visible)
+    {
+        lobbyReadings = visible && IsRunning ? lobbyReadings + 1 : 0;
+        if (lobbyReadings < 2) return false;
+        Clear(gameClosed: false);
+        return true;
     }
 
     internal void Clear(bool gameClosed)
     {
         startedAt = null;
         candidateAt = null;
+        lobbyReadings = 0;
         if (gameClosed) acceptedBannerAt = null;
     }
 

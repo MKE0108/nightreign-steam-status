@@ -103,6 +103,13 @@ internal sealed class BannerReader
         return Recognize(bitmap, text => Regex.IsMatch(text, @"PRESS\s+ANY\s+BUTTON|按下?任意鍵|按下?任意键",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), value => value);
     }
+
+    internal Task<bool> IsSummary(Bitmap bitmap)
+    {
+        return Recognize(bitmap, text => Regex.IsMatch(Regex.Replace(text, @"\s+", ""),
+            @"EXPEDITIONRESULTS|出擊結果|出击结果|遠征結果|远征结果|遠征の結果",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), value => value);
+    }
 }
 
 internal sealed class Tracker : ApplicationContext
@@ -115,11 +122,10 @@ internal sealed class Tracker : ApplicationContext
     private readonly ToolStripMenuItem automatic;
     private readonly BannerReader reader;
     private string current = "";
-    private string manual = "";
     private double retryAt;
     private double dayStarted;
     private double lastFallback = -10;
-    private double lastTitle = -10;
+    private double lastEndCheck = -10;
     private int currentDay;
     private int candidate;
     private int consecutive;
@@ -136,14 +142,15 @@ internal sealed class Tracker : ApplicationContext
         automatic = new ToolStripMenuItem("自動辨識") { Checked = true, CheckOnClick = true };
         automatic.CheckedChanged += (sender, args) => { if (automatic.Checked) Reset(); };
         menu.Items.Add(automatic);
-        for (int i = 0; i < Product.Keys.Length; i++)
+        for (int i = 1; i <= 3; i++)
         {
-            string phase = Product.Keys[i];
-            menu.Items.Add(Product.Names[i], null, (sender, args) => {
+            int day = i;
+            menu.Items.Add(ExpeditionClock.DayName(day) + "（從 0 分鐘開始）", null, (sender, args) => {
                 if (!Product.ProcessRunning("nightreign")) return;
                 automatic.Checked = false;
-                manual = phase;
-                Publish(manual);
+                currentDay = day;
+                dayStarted = clock.Elapsed.TotalSeconds;
+                Publish(ExpeditionClock.At(day, 0));
             });
         }
 
@@ -160,58 +167,50 @@ internal sealed class Tracker : ApplicationContext
         timer.Start();
     }
 
-    internal static string TimedPhase(int day, double seconds)
-    {
-        if (day == 3 && seconds < 720) return "day3";
-        if ((day == 1 || day == 2) && seconds < 1200)
-            return (seconds >= 839.2 ? "night" : "day") + day.ToString(CultureInfo.InvariantCulture);
-        return "";
-    }
-
     private void Reset()
     {
-        manual = "";
         currentDay = candidate = consecutive = 0;
         lastFallback = -10;
-        Publish("");
+        Publish(null);
     }
 
-    private void Publish(string key)
+    private void Publish(StageStatus status)
     {
         if (ended) return;
-        var steam = SteamSession.Read();
-        if (key.Length != 0 && (!steam.LoggedIn || steam.Account != installation.Account))
+        if (status == null)
         {
-            Publish("");
+            if (current.Length != 0) File.WriteAllText(Product.Marker, "", Disk.Utf8);
+            current = "";
+            tray.Text = Product.Caption + " | 等待出擊";
+            return;
+        }
+
+        var steam = SteamSession.Read();
+        if (!steam.LoggedIn || steam.Account != installation.Account)
+        {
+            Publish(null);
             tray.Text = Product.Caption + " | 等待 Steam 登入";
             return;
         }
 
-        string name = key.Length == 0 ? "" : Product.Names[Array.IndexOf(Product.Keys, key)];
         double now = clock.Elapsed.TotalSeconds;
-        if (current == key)
+        if (current == status.Key)
         {
-            if (name.Length != 0)
+            if (File.Exists(Product.Marker)) File.SetLastWriteTimeUtc(Product.Marker, DateTime.UtcNow);
+            else File.WriteAllText(Product.Marker, status.Key, Disk.Utf8);
+            if (now >= retryAt && !Product.ProcessRunning(status.Key))
             {
-                if (File.Exists(Product.Marker)) File.SetLastWriteTimeUtc(Product.Marker, DateTime.UtcNow);
-                else File.WriteAllText(Product.Marker, name, Disk.Utf8);
-                if (now >= retryAt && !Product.ProcessRunning(name))
-                {
-                    retryAt = now + 15;
-                    steam.Launch(installation.Shortcuts[key]);
-                }
+                retryAt = now + 15;
+                steam.Launch(installation.Shortcuts[status.Key]);
             }
             return;
         }
 
-        File.WriteAllText(Product.Marker, name, Disk.Utf8);
-        if (key.Length != 0)
-        {
-            retryAt = now + 15;
-            steam.Launch(installation.Shortcuts[key]);
-        }
-        current = key;
-        tray.Text = name.Length == 0 ? Product.Caption + " | 等待出擊" : name;
+        File.WriteAllText(Product.Marker, status.Key, Disk.Utf8);
+        retryAt = now + 15;
+        steam.Launch(installation.Shortcuts[status.Key]);
+        current = status.Key;
+        tray.Text = status.Text;
     }
 
     private async void Tick(object sender, EventArgs args)
@@ -221,47 +220,59 @@ internal sealed class Tracker : ApplicationContext
         {
             if (!Product.ProcessRunning("nightreign"))
             {
-                if (currentDay != 0 || current.Length > 0 || manual.Length > 0) Reset();
+                if (currentDay != 0 || current.Length > 0) Reset();
                 return;
             }
-            if (!automatic.Checked) { Publish(manual); return; }
 
             double now = clock.Elapsed.TotalSeconds;
-            using (var bitmap = NightreignScreen.Capture(false))
+            if (automatic.Checked)
             {
-                if (bitmap != null)
+                using (var bitmap = NightreignScreen.Capture(false))
                 {
-                    int day = 0;
-                    if (consecutive > 0 || NightreignScreen.LooksLikeBanner(bitmap) || now - lastFallback >= 4.8)
+                    if (bitmap != null)
                     {
-                        lastFallback = now;
-                        day = await reader.Day(bitmap);
-                    }
-                    if (ended) return;
-                    if (day > 0 && day != currentDay)
-                    {
-                        if (candidate != day) { candidate = day; consecutive = 0; }
-                        consecutive++;
-                        if (consecutive >= 2 && (day > currentDay || day == 1))
+                        int day = 0;
+                        if (consecutive > 0 || NightreignScreen.LooksLikeBanner(bitmap) || now - lastFallback >= 4.8)
                         {
-                            currentDay = day;
-                            dayStarted = now - 0.8;
-                            consecutive = 0;
+                            lastFallback = now;
+                            day = await reader.Day(bitmap);
                         }
+                        if (ended || !automatic.Checked) return;
+                        if (day > 0 && day != currentDay)
+                        {
+                            if (candidate != day) { candidate = day; consecutive = 0; }
+                            consecutive++;
+                            if (consecutive >= 2 && (day > currentDay || day == 1))
+                            {
+                                currentDay = day;
+                                dayStarted = now - 0.8;
+                                consecutive = 0;
+                            }
+                        }
+                        else consecutive = 0;
                     }
-                    else consecutive = 0;
                 }
             }
 
-            if (currentDay > 0 && now - lastTitle > 5)
+            if (currentDay > 0 && now - lastEndCheck > 5)
             {
-                lastTitle = now;
-                using (var bitmap = NightreignScreen.Capture(true))
+                lastEndCheck = now;
+                bool expeditionEnded = false;
+                using (var title = NightreignScreen.Capture(true))
                 {
-                    if (bitmap != null && await reader.IsTitle(bitmap) && !ended) Reset();
+                    if (title != null) expeditionEnded = await reader.IsTitle(title);
                 }
+                if (!expeditionEnded && !ended)
+                {
+                    using (var summary = NightreignScreen.CaptureSummary())
+                    {
+                        if (summary != null) expeditionEnded = await reader.IsSummary(summary);
+                    }
+                }
+                if (expeditionEnded) Reset();
             }
-            Publish(TimedPhase(currentDay, now - dayStarted));
+
+            Publish(ExpeditionClock.At(currentDay, clock.Elapsed.TotalSeconds - dayStarted));
         }
         catch (Exception error)
         {

@@ -122,14 +122,15 @@ internal static class ShortcutStore
         }
 
         var result = new Installation { Account = account, Shortcuts = new Dictionary<string, ulong>() };
+        menu.Fields.RemoveAll(field => Product.LegacyNames.Any(name => IsOwned(field.Value as ValveNode, name, folder)));
         var used = new HashSet<uint>(menu.Fields.Select(field => field.Value as ValveNode)
             .Where(node => node != null).Select(node => node.Get("appid")).OfType<uint>());
         int next = 0;
         using (var random = RandomNumberGenerator.Create())
         {
-            for (int i = 0; i < Product.Keys.Length; i++)
+            foreach (StageStatus status in ExpeditionClock.Statuses)
             {
-                string name = Product.Names[i];
+                string name = status.Key;
                 var owned = menu.Fields.Where(field => IsOwned(field.Value as ValveNode, name, folder)).ToList();
                 if (remove)
                 {
@@ -152,13 +153,13 @@ internal static class ShortcutStore
 
                     var row = new ValveNode();
                     row.Add("appid", id);
-                    row.Add("AppName", name);
+                    row.Add("AppName", status.Text);
                     row.Add("Exe", "\"" + Path.Combine(folder, name + ".exe") + "\"");
                     row.Add("StartDir", folder + Path.DirectorySeparatorChar);
                     row.Add("icon", "");
                     row.Add("ShortcutPath", "");
                     row.Add("LaunchOptions", "");
-                    row.Add("IsHidden", 0U);
+                    row.Add("IsHidden", 1U);
                     row.Add("AllowDesktopConfig", 1U);
                     row.Add("AllowOverlay", 0U);
                     row.Add("OpenVR", 0U);
@@ -173,7 +174,7 @@ internal static class ShortcutStore
                     menu.Add(next.ToString(), row);
                     next++;
                 }
-                result.Shortcuts.Add(Product.Keys[i], ((ulong)id << 32) | 0x02000000UL);
+                result.Shortcuts.Add(status.Key, ((ulong)id << 32) | 0x02000000UL);
             }
         }
         return result;

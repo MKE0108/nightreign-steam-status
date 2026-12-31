@@ -8,7 +8,7 @@ using Microsoft.Win32;
 
 internal static class Product
 {
-    internal const string Version = "1.0.0";
+    internal const string Version = "1.1.0 Preview 1";
     internal const string Caption = "黑夜君臨 Steam 狀態";
     internal const string TrackerMutex = @"Local\NightreignSteamStatus";
     internal static readonly string Home = Path.Combine(
@@ -18,8 +18,8 @@ internal static class Product
 
     internal static readonly string ManifestFile = Path.Combine(Home, "phases.json");
     internal static readonly string InstalledApp = Path.Combine(Home, "NightreignSteamStatus.exe");
-    internal static readonly string[] Keys = { "day1", "night1", "day2", "night2", "day3" };
-    internal static readonly string[] Names = {
+
+    internal static readonly string[] LegacyNames = {
         "黑夜君臨・第一日", "黑夜君臨・第一夜（估）", "黑夜君臨・第二日", "黑夜君臨・第二夜（估）", "黑夜君臨・最終日"
     };
 
@@ -135,7 +135,7 @@ internal sealed class Installation
     internal bool IsValid()
     {
         return Account != 0 && Shortcuts != null &&
-            Product.Keys.All(key => Shortcuts.ContainsKey(key) && (Shortcuts[key] & 0xffffffffUL) == 0x02000000UL);
+            ExpeditionClock.Statuses.All(status => Shortcuts.ContainsKey(status.Key) && (Shortcuts[status.Key] & 0xffffffffUL) == 0x02000000UL);
     }
 }
 

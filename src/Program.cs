@@ -51,9 +51,15 @@ internal static class Program
 
     internal static Installation ReadInstallation()
     {
+        var result = ReadStoredInstallation();
+        return result != null && result.IsValid() ? result : null;
+    }
+
+    internal static Installation ReadStoredInstallation()
+    {
         if (!File.Exists(Product.ManifestFile)) return null;
         var result = Json.Deserialize<Installation>(File.ReadAllText(Product.ManifestFile, Disk.Utf8));
-        return result != null && result.IsValid() ? result : null;
+        return result != null && result.Account != 0 ? result : null;
     }
 
     internal static bool TrackerRunning()
@@ -78,8 +84,9 @@ internal static class Program
             using (var buffer = new MemoryStream())
             {
                 asset.CopyTo(buffer);
-                foreach (string name in Product.Names)
-                    WriteIfChanged(Product.ExecutableFor(name), buffer.ToArray());
+                byte[] helper = buffer.ToArray();
+                foreach (var status in ExpeditionClock.Statuses)
+                    WriteIfChanged(Product.ExecutableFor(status.Key), helper);
             }
         }
     }
@@ -128,7 +135,7 @@ internal sealed class SetupWindow : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         var title = new Label { Text = Product.Caption, Dock = DockStyle.Fill, Font = new Font(Font.FontFamily, 21F, FontStyle.Bold) };
         layout.Controls.Add(title);
-        layout.Controls.Add(new Label { Text = "在 Steam 好友名單顯示遠征階段", ForeColor = Color.LightSlateGray, Dock = DockStyle.Fill });
+        layout.Controls.Add(new Label { Text = "在 Steam 好友名單顯示遠征日數和時間", ForeColor = Color.LightSlateGray, Dock = DockStyle.Fill });
         summary = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Font.FontFamily, 11F, FontStyle.Bold) };
         steps = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
         layout.Controls.Add(summary);
@@ -179,7 +186,7 @@ internal sealed class SetupWindow : Form
     {
         if (Program.TrackerRunning()) throw new InvalidOperationException("請先在系統匣選「結束追蹤」。");
         var steam = SteamSession.Read();
-        var installed = Program.ReadInstallation();
+        var installed = Program.ReadStoredInstallation();
         uint account = steam.LoggedIn ? steam.Account : installed == null ? 0 : installed.Account;
         if (account == 0) throw new InvalidOperationException("請先開啟 Steam 並登入要使用的帳號，再按首次設定。");
         if (installed != null && installed.Account != account)
@@ -192,9 +199,9 @@ internal sealed class SetupWindow : Form
     private void BeginRemoval()
     {
         if (Program.TrackerRunning()) throw new InvalidOperationException("請先在系統匣選「結束追蹤」。");
-        var installation = Program.ReadInstallation();
+        var installation = Program.ReadStoredInstallation();
         if (installation == null) return;
-        if (MessageBox.Show("移除這個工具新增的五個階段捷徑？其他遊戲的捷徑會保留。",
+        if (MessageBox.Show("移除這個工具新增的時間顯示捷徑？其他遊戲的捷徑會保留。",
             Product.Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         pendingAccount = installation.Account;
         pendingRemoval = true;
@@ -282,7 +289,7 @@ internal sealed class SetupWindow : Form
             cancel.Visible = pendingAccount != 0;
             install.Enabled = !tracker;
             start.Enabled = sameAccount && File.Exists(Product.InstalledApp);
-            remove.Enabled = installation != null && !tracker;
+            remove.Enabled = File.Exists(Product.ManifestFile) && !tracker;
             if (pendingAccount != 0)
             {
                 summary.Text = pendingRemoval ? "等待 Steam 關閉以移除捷徑" : "等待 Steam 關閉以完成設定";
@@ -297,7 +304,7 @@ internal sealed class SetupWindow : Form
             {
                 summary.Text = tracker ? "追蹤器執行中" : sameAccount ? "可以開始追蹤" : "等待 Steam 登入";
                 steps.Text = message ?? (sameAccount || tracker
-                    ? "開局時辨識日數標題，夜晚以經過時間估算。\n系統匣提供手動切換及清除階段。"
+                    ? "偵測到換日後重新計時，每分鐘更新好友名單。\n系統匣提供手動切換及清除階段。"
                     : "請開啟 Steam 並登入剛才設定的帳號。");
             }
         }

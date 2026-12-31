@@ -90,6 +90,17 @@ public static class NightreignScreen
     }
     public static Bitmap Capture(bool title)
     {
+        return CaptureRegion(title ? .36 : .39, title ? .74 : .47,
+            title ? .28 : .22, title ? .12 : .14, title);
+    }
+
+    public static Bitmap CaptureSummary()
+    {
+        return CaptureRegion(.025, .018, .38, .16, false);
+    }
+
+    private static Bitmap CaptureRegion(double left, double top, double horizontal, double vertical, bool doubleSize)
+    {
         IntPtr window = GetForegroundWindow();
         uint id;
         GetWindowThreadProcessId(window,out id);
@@ -107,15 +118,15 @@ public static class NightreignScreen
             int width = Math.Min(client.Right,client.Bottom * 16 / 9);
             int height = Math.Min(client.Bottom,client.Right * 9 / 16);
             if (width < 640 || height < 360) return null;
-            int x = origin.X + (client.Right-width)/2 + (int)(width*(title ? .36 : .39));
-            int y = origin.Y + (client.Bottom-height)/2 + (int)(height*(title ? .74 : .47));
-            int w = (int)(width*(title ? .28 : .22));
-            int h = (int)(height*(title ? .12 : .14));
+            int x = origin.X + (client.Right-width)/2 + (int)(width*left);
+            int y = origin.Y + (client.Bottom-height)/2 + (int)(height*top);
+            int w = (int)(width*horizontal);
+            int h = (int)(height*vertical);
             using (var crop = new Bitmap(w,h))
             {
                 using (var graphics = Graphics.FromImage(crop))
                     graphics.CopyFromScreen(x,y,0,0,crop.Size);
-                return title ? new Bitmap(crop,w*2,h*2) : new Bitmap(crop);
+                return doubleSize ? new Bitmap(crop,w*2,h*2) : new Bitmap(crop);
             }
         } finally { if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous); }
     }

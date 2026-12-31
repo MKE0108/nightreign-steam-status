@@ -22,7 +22,7 @@ internal static class ReleaseChecks
         var menu = new ValveNode();
         var other = new ValveNode();
         other.Add("appid", 0xfaaa0000U);
-        other.Add("AppName", Product.Names[0]);
+        other.Add("AppName", ExpeditionClock.At(1, 0).Text);
         other.Add("Exe", "\"D:\\Games\\a-different-app.exe\"");
         other.Add("tags", new ValveNode());
         tree.Add("shortcuts", menu);
@@ -33,9 +33,19 @@ internal static class ReleaseChecks
         try
         {
             var folder = Path.Combine(temp, "status");
+            var legacy = new ValveNode();
+            legacy.Add("appid", 0xfaaa0001U);
+            legacy.Add("AppName", Product.LegacyNames[0]);
+            legacy.Add("Exe", "\"" + Path.Combine(folder, Product.LegacyNames[0] + ".exe") + "\"");
+            menu.Add("1", legacy);
             var installed = ShortcutStore.UpdateTree(tree, folder, 1, false);
-            Require(installed.IsValid() && installed.Shortcuts.Count == 5, "five valid shortcut IDs");
-            Require(menu.Fields.Count == 6 && ReferenceEquals(menu.Fields[0].Value, other), "existing same-name shortcut preserved");
+            Require(installed.IsValid() && installed.Shortcuts.Count == 183, "183 valid shortcut IDs");
+            Require(menu.Fields.Count == 184 && ReferenceEquals(menu.Fields[0].Value, other), "existing same-name shortcut preserved");
+            Require(menu.Fields.All(field => !ReferenceEquals(field.Value, legacy)), "upgrade removes the previous shortcuts");
+            var rows = menu.Fields.Skip(1).Select(field => (ValveNode)field.Value).ToArray();
+            Require(rows.Select(row => (string)row.Get("AppName"))
+                .SequenceEqual(ExpeditionClock.Statuses.Select(status => status.Text)), "shortcut display titles match elapsed times");
+            Require(rows.All(row => (uint)row.Get("IsHidden") == 1U), "time shortcuts marked hidden in the library");
             var originalInstalled = ShortcutStore.Serialize(tree);
             var repeated = ShortcutStore.UpdateTree(tree, folder, 1, false);
             Require(installed.Shortcuts.All(pair => repeated.Shortcuts[pair.Key] == pair.Value), "reinstall uses the same IDs");
@@ -53,10 +63,16 @@ internal static class ReleaseChecks
 
             var marker = Path.Combine(temp, "marker");
             var now = DateTime.UtcNow;
-            File.WriteAllText(marker, Product.Names[0]);
+            var firstMinute = ExpeditionClock.At(1, 0);
+            var nextMinute = ExpeditionClock.At(1, 60);
+            File.WriteAllText(marker, firstMinute.Key);
             File.SetLastWriteTimeUtc(marker, now);
-            Require(PhaseShortcut.IsCurrent(marker, Product.Names[0], now), "fresh phase marker accepted");
-            Require(!PhaseShortcut.IsCurrent(marker, Product.Names[0], now.AddSeconds(16)), "old phase marker expires");
+            Require(PhaseShortcut.IsCurrent(marker, firstMinute.Key, now), "fresh phase marker accepted");
+            Require(!PhaseShortcut.IsCurrent(marker, firstMinute.Key, now.AddSeconds(16)), "old phase marker expires");
+            File.WriteAllText(marker, nextMinute.Key);
+            File.SetLastWriteTimeUtc(marker, now);
+            Require(!PhaseShortcut.IsCurrent(marker, firstMinute.Key, now) &&
+                PhaseShortcut.IsCurrent(marker, nextMinute.Key, now), "next minute takes over the phase marker");
         }
         finally
         {
@@ -70,8 +86,11 @@ internal static class ReleaseChecks
     {
         Require(BannerReader.ParseDay("DAY Ⅱ") == 2 && BannerReader.ParseDay("DAY Ⅰ Ⅰ Ⅰ") == 3 &&
             BannerReader.ParseDay("第一天") == 1 && BannerReader.ParseDay("Today 11") == 0, "day patterns");
-        Require(Tracker.TimedPhase(1, 830) == "day1" && Tracker.TimedPhase(1, 841) == "night1" &&
-            Tracker.TimedPhase(2, 843) == "night2" && Tracker.TimedPhase(3, 0) == "day3", "elapsed stage transitions");
+        Require(ExpeditionClock.At(0, 60) == null && ExpeditionClock.At(1, 59.9).Key == "day1-m00" &&
+            ExpeditionClock.At(1, 60).Text == "黑夜君臨・第一日・1 分鐘" &&
+            ExpeditionClock.At(2, 0).Text == "黑夜君臨・第二日・0 分鐘" &&
+            ExpeditionClock.At(3, 180).Text == "黑夜君臨・最終日・3 分鐘" &&
+            ExpeditionClock.At(3, 3601).Text == "黑夜君臨・最終日・60+ 分鐘", "minute rounding, day reset and display limit");
 
         using (var asset = typeof(Program).Assembly.GetManifestResourceStream("PhaseShortcut.exe"))
             Require(asset != null && asset.ReadByte() == 'M' && asset.ReadByte() == 'Z', "helper embedded as executable");
@@ -85,7 +104,15 @@ internal static class ReleaseChecks
             Require(NightreignScreen.LooksLikeBanner(image), "visual filter admits the synthetic banner");
             Require(reader.Day(image).GetAwaiter().GetResult() == 2, "real Windows OCR recognizes the synthetic banner");
         }
-        Console.WriteLine("Embedded helper, Windows OCR, banner parsing and phase timing verified.");
+        using (var image = new Bitmap(550, 110))
+        using (var graphics = Graphics.FromImage(image))
+        using (var font = new Font("Arial", 28))
+        {
+            graphics.Clear(Color.Black);
+            graphics.DrawString("Expedition Results", font, Brushes.White, 10, 20);
+            Require(reader.IsSummary(image).GetAwaiter().GetResult(), "result heading clears the timer");
+        }
+        Console.WriteLine("Embedded helper, Windows OCR, banner parsing and minute timing verified.");
     }
 
     private static void CheckActualShortcutFile(string fixture)

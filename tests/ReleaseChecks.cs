@@ -24,7 +24,7 @@ internal static class ReleaseChecks
         var menu = new ValveNode();
         var other = new ValveNode();
         other.Add("appid", 0xfaaa0000U);
-        other.Add("AppName", ExpeditionClock.At(1, 0).Text);
+        other.Add("AppName", ExpeditionClock.At(0).Text);
         other.Add("Exe", "\"D:\\Games\\a-different-app.exe\"");
         other.Add("tags", new ValveNode());
         tree.Add("shortcuts", menu);
@@ -40,10 +40,16 @@ internal static class ReleaseChecks
             legacy.Add("AppName", Product.LegacyNames[0]);
             legacy.Add("Exe", "\"" + Path.Combine(folder, Product.LegacyNames[0] + ".exe") + "\"");
             menu.Add("1", legacy);
+            var previousMinute = new ValveNode();
+            previousMinute.Add("appid", 0xfaaa0002U);
+            previousMinute.Add("AppName", "黑夜君臨・第二日・60+ 分鐘");
+            previousMinute.Add("Exe", "\"" + Path.Combine(folder, "day2-m60.exe") + "\"");
+            menu.Add("2", previousMinute);
             var installed = ShortcutStore.UpdateTree(tree, folder, 1, false);
-            Require(installed.IsValid() && installed.Shortcuts.Count == 183, "183 valid shortcut IDs");
-            Require(menu.Fields.Count == 184 && ReferenceEquals(menu.Fields[0].Value, other), "existing same-name shortcut preserved");
-            Require(menu.Fields.All(field => !ReferenceEquals(field.Value, legacy)), "upgrade removes the previous shortcuts");
+            Require(installed.IsValid() && installed.Shortcuts.Count == 60, "60 valid shortcut IDs");
+            Require(menu.Fields.Count == 61 && ReferenceEquals(menu.Fields[0].Value, other), "existing same-name shortcut preserved");
+            Require(menu.Fields.All(field => !ReferenceEquals(field.Value, legacy) && !ReferenceEquals(field.Value, previousMinute)),
+                "upgrade removes both previous shortcut formats");
             var rows = menu.Fields.Skip(1).Select(field => (ValveNode)field.Value).ToArray();
             Require(rows.Select(row => (string)row.Get("AppName"))
                 .SequenceEqual(ExpeditionClock.Statuses.Select(status => status.Text)), "shortcut display titles match elapsed times");
@@ -65,8 +71,8 @@ internal static class ReleaseChecks
 
             var marker = Path.Combine(temp, "marker");
             var now = DateTime.UtcNow;
-            var firstMinute = ExpeditionClock.At(1, 0);
-            var nextMinute = ExpeditionClock.At(1, 60);
+            var firstMinute = ExpeditionClock.At(0);
+            var nextMinute = ExpeditionClock.At(60);
             File.WriteAllText(marker, firstMinute.Key);
             File.SetLastWriteTimeUtc(marker, now);
             Require(PhaseShortcut.ReadPhase(marker, now) == firstMinute.Key, "fresh phase marker accepted");
@@ -116,13 +122,14 @@ internal static class ReleaseChecks
 
     private static void CheckTracker()
     {
-        Require(BannerReader.ParseDay("DAY Ⅱ") == 2 && BannerReader.ParseDay("DAY Ⅰ Ⅰ Ⅰ") == 3 &&
-            BannerReader.ParseDay("第一天") == 1 && BannerReader.ParseDay("Today 11") == 0, "day patterns");
-        Require(ExpeditionClock.At(0, 60) == null && ExpeditionClock.At(1, 59.9).Key == "day1-m00" &&
-            ExpeditionClock.At(1, 60).Text == "黑夜君臨・第一日・1 分鐘" &&
-            ExpeditionClock.At(2, 0).Text == "黑夜君臨・第二日・0 分鐘" &&
-            ExpeditionClock.At(3, 180).Text == "黑夜君臨・最終日・3 分鐘" &&
-            ExpeditionClock.At(3, 3601).Text == "黑夜君臨・最終日・60+ 分鐘", "minute rounding, day reset and display limit");
+        Require(BannerReader.ParseStart("DAY Ⅰ") && BannerReader.ParseStart("第一天") &&
+            !BannerReader.ParseStart("DAY Ⅱ") && !BannerReader.ParseStart("DAY Ⅰ Ⅰ Ⅰ") &&
+            !BannerReader.ParseStart("第三天") && !BannerReader.ParseStart("Today 11"),
+            "only DAY I is a start banner");
+        Require(ExpeditionClock.At(59.9).Key == "run-m00" &&
+            ExpeditionClock.At(60).Text == "黑夜君臨・遊戲內（1 分鐘）" &&
+            ExpeditionClock.At(3599.999).Key == "run-m59" &&
+            ExpeditionClock.At(3600) == null, "minute rollover and one-hour expiry");
 
         using (var asset = typeof(Program).Assembly.GetManifestResourceStream("PhaseShortcut.exe"))
             Require(asset != null && asset.ReadByte() == 'M' && asset.ReadByte() == 'Z', "helper embedded as executable");
@@ -132,9 +139,9 @@ internal static class ReleaseChecks
         using (var font = new Font("Arial", 55))
         {
             graphics.Clear(Color.FromArgb(47, 58, 70));
-            graphics.DrawString("DAY II", font, Brushes.White, 120, 52);
+            graphics.DrawString("DAY I", font, Brushes.White, 120, 52);
             Require(NightreignScreen.LooksLikeBanner(image), "visual filter admits the synthetic banner");
-            Require(reader.Day(image).GetAwaiter().GetResult() == 2, "real Windows OCR recognizes the synthetic banner");
+            Require(reader.IsStart(image).GetAwaiter().GetResult(), "real Windows OCR recognizes the synthetic start banner");
         }
         using (var image = new Bitmap(550, 110))
         using (var graphics = Graphics.FromImage(image))
@@ -150,30 +157,37 @@ internal static class ReleaseChecks
     private static void CheckExpeditionTransitions()
     {
         var expedition = new ExpeditionClock();
-        expedition.ObserveBanner(1, 10);
-        Require(expedition.Status(10) == null, "a single OCR reading leaves status blank");
-        expedition.ObserveBanner(1, 11.4);
-        Require(expedition.Status(69.9).Key == "day1-m00" &&
-            expedition.Status(70).Key == "day1-m01", "first visible frame sets the minute boundary");
+        expedition.ObserveStart(true, 10);
+        Require(expedition.Status(10) == null, "one OCR reading leaves the status clear");
+        expedition.ObserveStart(true, 11.4);
+        expedition.ObserveStart(false, 12);
+        expedition.ObserveStart(true, 13);
+        expedition.ObserveStart(true, 15);
+        Require(expedition.Status(69.9).Key == "run-m00" &&
+            expedition.Status(70).Key == "run-m01", "lingering banner and short OCR miss do not restart the clock");
 
-        expedition.ObserveBanner(2, 750);
-        expedition.ObserveBanner(0, 751);
-        expedition.ObserveBanner(2, 752);
-        Require(expedition.Day == 1, "an interrupted day banner does not advance the timer");
-        expedition.ObserveBanner(2, 753.2);
-        Require(expedition.Status(753.2).Key == "day2-m00" &&
-            expedition.Status(812).Key == "day2-m01", "second day resets the timer");
+        expedition.ObserveStart(false, 74);
+        expedition.ObserveStart(true, 130);
+        Require(expedition.Status(130).Key == "run-m02", "one new reading does not reset an active run");
+        expedition.ObserveStart(true, 131);
+        Require(expedition.Status(131).Key == "run-m00" &&
+            expedition.Status(190).Key == "run-m01", "a new DAY I resets to the first confirmed reading");
+        Require(expedition.Status(3729.99).Key == "run-m59" &&
+            expedition.Status(3730) == null && !expedition.IsRunning, "the running tracker clears at 60 minutes");
+        Require(expedition.Status(3731) == null, "expired tracking stays cleared");
 
-        expedition.ObserveBanner(3, 1480);
-        expedition.ObserveBanner(3, 1481);
-        expedition.ObserveBanner(2, 1520);
-        expedition.ObserveBanner(2, 1521);
-        Require(expedition.Status(1660).Text == "黑夜君臨・最終日・3 分鐘",
-            "final day resets the timer and ignores older banners");
-
-        expedition.Start(0, 0);
-        Require(expedition.Status(1661) == null, "clearing the current expedition clears the status");
-        Console.WriteLine("Production clock verified through day detection, all three minute counters and clearing.");
+        expedition.ObserveStart(true, 3740);
+        expedition.ObserveStart(true, 3741);
+        Require(expedition.Status(3741).Key == "run-m00", "a new start is accepted after timeout");
+        expedition.Clear(gameClosed: false);
+        expedition.ObserveStart(true, 3742);
+        expedition.ObserveStart(true, 3743);
+        Require(expedition.Status(3743) == null, "clearing a run does not relatch the same banner");
+        expedition.Clear(gameClosed: true);
+        expedition.ObserveStart(true, 3744);
+        expedition.ObserveStart(true, 3745);
+        Require(expedition.Status(3745).Key == "run-m00", "reopening the game can establish a new run");
+        Console.WriteLine("One-run clock verified across repeated banners, rollover, timeout and clearing.");
     }
 
     private static void CheckActualShortcutFile(string fixture)
@@ -197,12 +211,12 @@ internal static class ReleaseChecks
                 graphics.Clear(Color.FromArgb(43, 48, 54));
                 graphics.DrawImageUnscaled(source, (int)Math.Round((563 - source.Width)/2.0), (int)Math.Round((202 - source.Height)/2.0));
                 Require(NightreignScreen.LooksLikeBanner(frame), "real banner passes visual filter");
-                int found = reader.Day(frame).GetAwaiter().GetResult();
-                Console.WriteLine("{0} {1}: {2}", language, day, found);
-                Require(found == day, language + " day " + day);
+                bool found = reader.IsStart(frame).GetAwaiter().GetResult();
+                Console.WriteLine("{0} {1}: start={2}", language, day, found);
+                Require(found == (day == 1), language + " day " + day);
             }
         }
-        Console.WriteLine("All six real Traditional Chinese and English day-banner fixtures verified.");
+        Console.WriteLine("Real Traditional Chinese and English banners recognize only DAY I.");
     }
 
     private static void Require(bool result, string description)

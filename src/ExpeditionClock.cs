@@ -1,77 +1,80 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 internal sealed class StageStatus
 {
     internal readonly string Key;
     internal readonly string Text;
 
-    internal StageStatus(int day, int minute)
+    internal StageStatus(int minute)
     {
-        Key = String.Format(CultureInfo.InvariantCulture, "day{0}-m{1:D2}", day, minute);
-        string minutes = minute == ExpeditionClock.LastMinute ? "60+" : minute.ToString(CultureInfo.InvariantCulture);
-        Text = "黑夜君臨・" + ExpeditionClock.DayName(day) + "・" + minutes + " 分鐘";
+        Key = "run-m" + minute.ToString("D2", CultureInfo.InvariantCulture);
+        Text = "黑夜君臨・遊戲內（" + minute.ToString(CultureInfo.InvariantCulture) + " 分鐘）";
     }
 }
 
 internal sealed class ExpeditionClock
 {
-    internal const int LastMinute = 60;
-    internal static readonly string[] DayLabels = { "第一日", "第二日", "最終日" };
+    private const int MaximumMinutes = 60;
+    private const double BannerRearmSeconds = 8;
+    private const double BannerConfirmationSeconds = 3;
 
-    internal static readonly StageStatus[] Statuses = Build();
+    internal static readonly StageStatus[] Statuses =
+        Enumerable.Range(0, MaximumMinutes).Select(minute => new StageStatus(minute)).ToArray();
 
-    private int candidateDay;
-    private double candidateStarted;
-    private double dayStarted;
+    private double? startedAt;
+    private double? candidateAt;
+    private double? acceptedBannerAt;
 
-    internal int Day { get; private set; }
-    internal bool HasCandidate { get { return candidateDay != 0; } }
+    internal bool IsRunning { get { return startedAt.HasValue; } }
+    internal bool HasCandidate { get { return candidateAt.HasValue; } }
 
-    internal static string DayName(int day) { return DayLabels[day - 1]; }
-
-    internal void ObserveBanner(int day, double observedAt)
+    internal void ObserveStart(bool visible, double observedAt)
     {
-        if (day == 0 || day == Day || (day < Day && day != 1))
+        if (!visible)
         {
-            candidateDay = 0;
+            candidateAt = null;
             return;
         }
-        if (day != candidateDay)
+        if (acceptedBannerAt.HasValue && observedAt - acceptedBannerAt.Value < BannerRearmSeconds)
         {
-            candidateDay = day;
-            candidateStarted = observedAt;
+            acceptedBannerAt = observedAt;
             return;
         }
-        Start(day, candidateStarted);
+        if (candidateAt.HasValue && observedAt - candidateAt.Value <= BannerConfirmationSeconds)
+        {
+            Start(candidateAt.Value);
+            acceptedBannerAt = observedAt;
+            return;
+        }
+        candidateAt = observedAt;
     }
 
-    internal void Start(int day, double observedAt)
+    internal void Start(double now)
     {
-        Day = day;
-        dayStarted = observedAt;
-        candidateDay = 0;
+        startedAt = now;
+        candidateAt = null;
+    }
+
+    internal void Clear(bool gameClosed)
+    {
+        startedAt = null;
+        candidateAt = null;
+        if (gameClosed) acceptedBannerAt = null;
     }
 
     internal StageStatus Status(double now)
     {
-        return At(Day, now - dayStarted);
+        if (!startedAt.HasValue) return null;
+        var status = At(now - startedAt.Value);
+        if (status == null) startedAt = null;
+        return status;
     }
 
-    internal static StageStatus At(int day, double elapsedSeconds)
+    internal static StageStatus At(double elapsedSeconds)
     {
-        if (day < 1 || day > 3) return null;
-        int minutes = (int)Math.Min(LastMinute, Math.Max(0, Math.Floor(elapsedSeconds / 60)));
-        return Statuses[(day - 1) * (LastMinute + 1) + minutes];
-    }
-
-    private static StageStatus[] Build()
-    {
-        var statuses = new List<StageStatus>();
-        for (int day = 1; day <= 3; day++)
-            for (int minute = 0; minute <= LastMinute; minute++)
-                statuses.Add(new StageStatus(day, minute));
-        return statuses.ToArray();
+        if (elapsedSeconds < 0 || elapsedSeconds >= MaximumMinutes * 60) return null;
+        return Statuses[(int)(elapsedSeconds / 60)];
     }
 }

@@ -135,7 +135,7 @@ internal sealed class SetupWindow : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         var title = new Label { Text = Product.Caption, Dock = DockStyle.Fill, Font = new Font(Font.FontFamily, 21F, FontStyle.Bold) };
         layout.Controls.Add(title);
-        layout.Controls.Add(new Label { Text = "在 Steam 好友名單顯示遠征日數和時間", ForeColor = Color.LightSlateGray, Dock = DockStyle.Fill });
+        layout.Controls.Add(new Label { Text = "在 Steam 好友名單顯示本局遠征時間", ForeColor = Color.LightSlateGray, Dock = DockStyle.Fill });
         summary = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Font.FontFamily, 11F, FontStyle.Bold) };
         steps = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
         layout.Controls.Add(summary);
@@ -304,7 +304,7 @@ internal sealed class SetupWindow : Form
             {
                 summary.Text = tracker ? "追蹤器執行中" : sameAccount ? "可以開始追蹤" : "等待 Steam 登入";
                 steps.Text = message ?? (sameAccount || tracker
-                    ? "偵測到換日後重新計時，每分鐘更新好友名單。\n系統匣提供手動切換及清除階段。"
+                    ? "偵測到 DAY I 後開始計時，每分鐘更新好友名單。\n系統匣提供手動開始與清除狀態。"
                     : "請開啟 Steam 並登入剛才設定的帳號。");
             }
         }

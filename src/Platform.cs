@@ -8,7 +8,7 @@ using Microsoft.Win32;
 
 internal static class Product
 {
-    internal const string Version = "1.1.0 Preview 3";
+    internal const string Version = "1.2.0";
     internal const string Caption = "黑夜君臨 Steam 狀態";
     internal const string TrackerMutex = @"Local\NightreignSteamStatus";
     internal static readonly string Home = Path.Combine(
@@ -134,7 +134,7 @@ internal sealed class Installation
 
     internal bool IsValid()
     {
-        return Account != 0 && Shortcuts != null &&
+        return Account != 0 && Shortcuts != null && Shortcuts.Count == ExpeditionClock.Statuses.Length &&
             ExpeditionClock.Statuses.All(status => Shortcuts.ContainsKey(status.Key) && (Shortcuts[status.Key] & 0xffffffffUL) == 0x02000000UL);
     }
 }

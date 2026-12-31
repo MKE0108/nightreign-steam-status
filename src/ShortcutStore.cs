@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 
 internal sealed class ValveField
 {
@@ -30,6 +31,8 @@ internal sealed class ValveNode
 
 internal static class ShortcutStore
 {
+    private static readonly Regex PreviousMinute = new Regex(@"^day[123]-m(?:[0-5][0-9]|60)\.exe$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     internal static ValveNode Parse(byte[] data)
     {
         if (data.Length > 16 * 1024 * 1024) throw new InvalidDataException("Steam 捷徑檔案太大。");
@@ -111,6 +114,19 @@ internal static class ShortcutStore
             StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool IsLegacy(ValveNode row, string folder)
+    {
+        if (row == null) return false;
+        string exe = row.Get("Exe") as string;
+        if (exe == null) return false;
+        string path = exe.Trim('"');
+        string prefix = folder + Path.DirectorySeparatorChar;
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        string name = path.Substring(prefix.Length);
+        return PreviousMinute.IsMatch(name) ||
+            Product.LegacyNames.Any(key => name.Equals(key + ".exe", StringComparison.OrdinalIgnoreCase));
+    }
+
     internal static Installation UpdateTree(ValveNode tree, string folder, uint account, bool remove)
     {
         var menu = tree.Get("shortcuts") as ValveNode;
@@ -122,7 +138,7 @@ internal static class ShortcutStore
         }
 
         var result = new Installation { Account = account, Shortcuts = new Dictionary<string, ulong>() };
-        menu.Fields.RemoveAll(field => Product.LegacyNames.Any(name => IsOwned(field.Value as ValveNode, name, folder)));
+        menu.Fields.RemoveAll(field => IsLegacy(field.Value as ValveNode, folder));
         var used = new HashSet<uint>(menu.Fields.Select(field => field.Value as ValveNode)
             .Where(node => node != null).Select(node => node.Get("appid")).OfType<uint>());
         int next = 0;
@@ -183,13 +199,13 @@ internal static class ShortcutStore
     private static HashSet<uint> OwnedIds(ValveNode tree, string folder)
     {
         var menu = tree.Get("shortcuts") as ValveNode;
-        var names = Product.LegacyNames.Concat(ExpeditionClock.Statuses.Select(status => status.Key));
+        var names = ExpeditionClock.Statuses.Select(status => status.Key);
         var ids = new HashSet<uint>();
         if (menu == null) return ids;
         foreach (var field in menu.Fields)
         {
             var row = field.Value as ValveNode;
-            if (names.Any(name => IsOwned(row, name, folder)) && row.Get("appid") is uint)
+            if ((IsLegacy(row, folder) || names.Any(name => IsOwned(row, name, folder))) && row.Get("appid") is uint)
                 ids.Add((uint)row.Get("appid"));
         }
         return ids;

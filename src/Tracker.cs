@@ -17,9 +17,9 @@ using Windows.Media.Ocr;
 
 internal sealed class BannerReader
 {
-    private static readonly Regex EnglishDay = new Regex(@"^\s*DAY\s*([I1|](?:\s*[I1|]){0,2}|[23])\s*[.,]?\s*$",
+    private static readonly Regex EnglishStart = new Regex(@"^\s*DAY\s*[I1|]\s*[.,]?\s*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex LocalDay = new Regex(@"第([一二三123])[日天]|([一二三123])日目");
+    private static readonly Regex LocalStart = new Regex(@"^\s*(?:第[一1][日天]|[一1]日目)\s*[。.]?\s*$");
     private readonly List<OcrEngine> engines = new List<OcrEngine>();
 
     internal BannerReader()
@@ -38,27 +38,10 @@ internal sealed class BannerReader
             throw new InvalidOperationException("Windows 尚無可用 OCR 語言。請在 Windows 語言設定安裝英文或繁體中文的文字辨識。");
     }
 
-    internal static int ParseDay(string text)
+    internal static bool ParseStart(string text)
     {
-        foreach (string line in text.Normalize(NormalizationForm.FormKC).Split('\n', '\r'))
-        {
-            var english = EnglishDay.Match(line);
-            if (english.Success)
-            {
-                var digits = english.Groups[1].Value;
-                if (digits == "2" || digits == "3") return int.Parse(digits, CultureInfo.InvariantCulture);
-                return digits.Count(c => !Char.IsWhiteSpace(c));
-            }
-            var local = LocalDay.Match(Regex.Replace(line, @"\s+", ""));
-            if (local.Success)
-            {
-                string number = local.Groups[1].Success ? local.Groups[1].Value : local.Groups[2].Value;
-                if (number == "一" || number == "1") return 1;
-                if (number == "二" || number == "2") return 2;
-                return 3;
-            }
-        }
-        return 0;
+        return text.Normalize(NormalizationForm.FormKC).Split('\n', '\r')
+            .Any(line => EnglishStart.IsMatch(line) || LocalStart.IsMatch(Regex.Replace(line, @"\s+", "")));
     }
 
     private async Task<T> Recognize<T>(Bitmap bitmap, Func<string,T> decode, Predicate<T> found)
@@ -84,18 +67,17 @@ internal sealed class BannerReader
         return default(T);
     }
 
-    internal async Task<int> Day(Bitmap bitmap)
+    internal async Task<bool> IsStart(Bitmap bitmap)
     {
         int[,] variants = { { 125, 0 }, { 125, 195 }, { 125, 215 }, { 165, 195 } };
         for (int i = 0; i < variants.GetLength(0); i++)
         {
             using (var view = NightreignScreen.PrepareBanner(bitmap, variants[i,0], variants[i,1]))
             {
-                int day = await Recognize(view, ParseDay, value => value != 0);
-                if (day != 0) return day;
+                if (await Recognize(view, ParseStart, value => value)) return true;
             }
         }
-        return 0;
+        return false;
     }
 
     internal Task<bool> IsTitle(Bitmap bitmap)
@@ -141,19 +123,14 @@ internal sealed class Tracker : ApplicationContext
         automatic = new ToolStripMenuItem("自動辨識") { Checked = true, CheckOnClick = true };
         automatic.CheckedChanged += (sender, args) => { if (automatic.Checked) Reset(); };
         menu.Items.Add(automatic);
-        for (int i = 1; i <= 3; i++)
-        {
-            int day = i;
-            menu.Items.Add(ExpeditionClock.DayName(day) + "（從 0 分鐘開始）", null, (sender, args) => {
-                if (!Product.ProcessRunning("nightreign")) return;
-                automatic.Checked = false;
-                double now = clock.Elapsed.TotalSeconds;
-                expedition.Start(day, now);
-                Publish(expedition.Status(now));
-            });
-        }
+        menu.Items.Add("從 0 分鐘開始", null, (sender, args) => {
+            if (!Product.ProcessRunning("nightreign")) return;
+            double now = clock.Elapsed.TotalSeconds;
+            expedition.Start(now);
+            Publish(expedition.Status(now));
+        });
 
-        menu.Items.Add("清除階段", null, (sender, args) => Reset());
+        menu.Items.Add("清除狀態", null, (sender, args) => Reset());
         menu.Items.Add("開啟管理視窗", null, (sender, args) => {
             using (Process.Start(Product.InstalledApp)) { }
         });
@@ -166,9 +143,9 @@ internal sealed class Tracker : ApplicationContext
         timer.Start();
     }
 
-    private void Reset()
+    private void Reset(bool gameClosed = false)
     {
-        expedition.Start(0, 0);
+        expedition.Clear(gameClosed);
         lastFallback = -10;
         Publish(null);
     }
@@ -238,7 +215,7 @@ internal sealed class Tracker : ApplicationContext
         {
             if (!Product.ProcessRunning("nightreign"))
             {
-                if (expedition.Day != 0 || expedition.HasCandidate || current.Length > 0) Reset();
+                Reset(gameClosed: true);
                 return;
             }
 
@@ -247,19 +224,19 @@ internal sealed class Tracker : ApplicationContext
             {
                 using (var bitmap = NightreignScreen.Capture(false))
                 {
-                    int day = 0;
+                    bool start = false;
                     if (bitmap != null &&
                         (expedition.HasCandidate || NightreignScreen.LooksLikeBanner(bitmap) || now - lastFallback >= 4.8))
                     {
                         lastFallback = now;
-                        day = await reader.Day(bitmap);
+                        start = await reader.IsStart(bitmap);
                     }
                     if (ended || !automatic.Checked) return;
-                    expedition.ObserveBanner(day, now);
+                    expedition.ObserveStart(start, now);
                 }
             }
 
-            if (expedition.Day > 0 && now - lastEndCheck > 5)
+            if (expedition.IsRunning && now - lastEndCheck > 5)
             {
                 lastEndCheck = now;
                 bool expeditionEnded = false;

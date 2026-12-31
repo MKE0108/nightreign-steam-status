@@ -8,9 +8,10 @@ using Microsoft.Win32;
 
 internal static class Product
 {
-    internal const string Version = "1.2.0";
+    internal const string Version = "1.2.1";
     internal const string Caption = "黑夜君臨 Steam 狀態";
     internal const string TrackerMutex = @"Local\NightreignSteamStatus";
+    internal const string TrackerStopEvent = @"Local\NightreignSteamStatus-Stop";
     internal static readonly string Home = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NightreignSteamStatusApp");
     internal static readonly string PhaseFolder = Path.Combine(Home, "status");
@@ -113,12 +114,46 @@ internal sealed class SteamSession
         return Path.Combine(folder, "shortcuts.vdf");
     }
 
+    internal static bool HasRunningGame()
+    {
+        if (Product.ProcessRunning("nightreign")) return true;
+        using (var client = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
+        {
+            if (client != null && Convert.ToInt32(client.GetValue("RunningAppID", 0)) != 0) return true;
+        }
+        using (var apps = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\Apps"))
+        {
+            if (apps == null) return false;
+            foreach (string name in apps.GetSubKeyNames())
+            {
+                using (var app = apps.OpenSubKey(name))
+                    if (app != null && Convert.ToInt32(app.GetValue("Running", 0)) == 1) return true;
+            }
+        }
+        return false;
+    }
+
+    internal void RequestExit()
+    {
+        if (!LoggedIn) throw new InvalidOperationException("請先確認 Steam 帳號仍在登入狀態，或正常退出 Steam。");
+        if (HasRunningGame()) throw new InvalidOperationException("請先結束正在執行的遊戲，再移除追蹤工具。");
+        StartClient("-shutdown");
+    }
+
+    internal void Reopen()
+    {
+        if (!Product.ProcessRunning("steam")) StartClient("");
+    }
+
     internal void Launch(ulong id)
     {
-        if (!LoggedIn) return;
-        using (Process.Start(new ProcessStartInfo(
-            Path.Combine(DirectoryPath, "steam.exe"), "-silent steam://launch/" +
-            id.ToString(System.Globalization.CultureInfo.InvariantCulture))
+        if (LoggedIn) StartClient("-silent steam://launch/" +
+            id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private void StartClient(string arguments)
+    {
+        using (Process.Start(new ProcessStartInfo(Path.Combine(DirectoryPath, "steam.exe"), arguments)
         {
             UseShellExecute = false,
             CreateNoWindow = true,

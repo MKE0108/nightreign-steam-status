@@ -104,6 +104,7 @@ internal sealed class Tracker : ApplicationContext
     private readonly ExpeditionClock expedition = new ExpeditionClock();
     private readonly ToolStripMenuItem automatic;
     private readonly BannerReader reader;
+    private readonly EventWaitHandle stopRequested;
     private string current = "";
     private double retryAt;
     private bool currentSeen;
@@ -116,6 +117,7 @@ internal sealed class Tracker : ApplicationContext
     {
         this.installation = installation;
         reader = new BannerReader();
+        stopRequested = new EventWaitHandle(false, EventResetMode.ManualReset, Product.TrackerStopEvent);
         tray.Icon = SystemIcons.Information;
         tray.Text = Product.Caption + " | 等待出擊";
         tray.ContextMenuStrip = menu;
@@ -213,6 +215,11 @@ internal sealed class Tracker : ApplicationContext
         timer.Stop();
         try
         {
+            if (stopRequested.WaitOne(0))
+            {
+                ExitThread();
+                return;
+            }
             if (!Product.ProcessRunning("nightreign"))
             {
                 Reset(gameClosed: true);
@@ -275,6 +282,7 @@ internal sealed class Tracker : ApplicationContext
         ended = true;
         timer.Stop();
         timer.Dispose();
+        stopRequested.Dispose();
         try { File.WriteAllText(Product.Marker, "", Disk.Utf8); }
         catch (IOException error) { Product.LogError(error); }
         tray.Visible = false;

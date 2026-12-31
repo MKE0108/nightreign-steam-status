@@ -10,6 +10,7 @@ internal static class ReleaseChecks
     {
         CheckShortcutLifecycle();
         CheckLibraryVisibility();
+        CheckRemovalCommit();
         CheckTracker();
         CheckExpeditionTransitions();
 
@@ -118,6 +119,58 @@ internal static class ReleaseChecks
             Disk.Utf8.GetString(fresh).Contains(@"\""added\"":[4026531840,4026531841]"),
             "fresh setup creates the hidden collection");
         Console.WriteLine("Hidden shortcuts verified with existing, fresh and removed installations.");
+    }
+
+    private static void CheckRemovalCommit()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "NightreignRemovalCheck-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var file = Path.Combine(root, "shortcuts.vdf");
+            var library = Path.Combine(root, "localconfig.vdf");
+            var helpers = Path.Combine(root, "status");
+            var shortcuts = new ValveNode();
+            var menu = new ValveNode();
+            var other = new ValveNode();
+            other.Add("appid", 0xfaaa0000U);
+            other.Add("Exe", "\"D:\\Games\\a-different-app.exe\"");
+            menu.Add("0", other);
+            shortcuts.Add("shortcuts", menu);
+            byte[] baseline = ShortcutStore.Serialize(shortcuts);
+            File.WriteAllBytes(file, baseline);
+            var installation = ShortcutStore.Commit(file, helpers, 1, false, () => false);
+            byte[] installedAliases = File.ReadAllBytes(file);
+            byte[] installedLibrary = File.ReadAllBytes(library);
+            Require(installation.Shortcuts.Count == 60, "setup writes all shortcuts");
+            Require(Disk.Utf8.GetString(installedLibrary).Contains("hidden"), "setup hides the shortcuts");
+
+            bool refused = false;
+            try { ShortcutStore.Commit(file, helpers, 1, true, () => true); }
+            catch (InvalidOperationException) { refused = true; }
+            Require(refused && installedAliases.SequenceEqual(File.ReadAllBytes(file)) &&
+                installedLibrary.SequenceEqual(File.ReadAllBytes(library)), "removal waits until Steam has exited");
+
+            ShortcutStore.Commit(file, helpers, 1, true, () => false);
+            Require(File.ReadAllBytes(file).SequenceEqual(baseline), "removal preserves unrelated shortcuts");
+            Require(Disk.Utf8.GetString(File.ReadAllBytes(library)).Contains(@"\""added\"":[]"),
+                "removal clears the tool's hidden shortcut IDs");
+            Require(Directory.GetFiles(root, "shortcuts.nightreign-backup-*.vdf")
+                .Any(path => File.ReadAllBytes(path).SequenceEqual(installedAliases)), "removal backs up installed shortcuts");
+            Require(Directory.GetFiles(root, "localconfig.nightreign-backup-*.vdf")
+                .Any(path => File.ReadAllBytes(path).SequenceEqual(installedLibrary)), "removal backs up the hidden list");
+
+            int backups = Directory.GetFiles(root, "*.nightreign-backup-*.vdf").Length;
+            ShortcutStore.Commit(file, helpers, 1, true, () => false);
+            Require(Directory.GetFiles(root, "*.nightreign-backup-*.vdf").Length == backups,
+                "removing again leaves configuration unchanged");
+        }
+        finally
+        {
+            foreach (var file in Directory.GetFiles(root)) File.Delete(file);
+            Directory.Delete(root);
+        }
+        Console.WriteLine("One-click removal storage verified on temporary files.");
     }
 
     private static void CheckTracker()

@@ -211,9 +211,11 @@ internal static class ShortcutStore
         return ids;
     }
 
-    internal static Installation Commit(string file, string folder, uint account, bool remove)
+    internal static Installation Commit(string file, string folder, uint account, bool remove,
+        Func<bool> steamRunning = null)
     {
-        if (Product.ProcessRunning("steam"))
+        Func<bool> isRunning = steamRunning ?? (() => Product.ProcessRunning("steam"));
+        if (isRunning())
             throw new InvalidOperationException("Steam 還在執行。請正常結束 Steam 後再試一次。");
         byte[] original = File.Exists(file) ? File.ReadAllBytes(file) : null;
         if (remove && original == null) return null;
@@ -229,18 +231,18 @@ internal static class ShortcutStore
         string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff");
         bool visibilityChanged = !ReferenceEquals(oldLibrary, newLibrary);
         if (visibilityChanged)
-            Disk.Replace(library, newLibrary, () => CheckUnchanged(library, oldLibrary),
+            Disk.Replace(library, newLibrary, () => CheckUnchanged(library, oldLibrary, isRunning),
                 oldLibrary == null ? null : Path.Combine(directory, "localconfig.nightreign-backup-" + stamp + ".vdf"));
 
         try
         {
             if (original == null || !original.SequenceEqual(updated))
-                Disk.Replace(file, updated, () => CheckUnchanged(file, original),
+                Disk.Replace(file, updated, () => CheckUnchanged(file, original, isRunning),
                     original == null ? null : Path.Combine(directory, "shortcuts.nightreign-backup-" + stamp + ".vdf"));
         }
         catch
         {
-            if (visibilityChanged && !Product.ProcessRunning("steam") && File.Exists(library) &&
+            if (visibilityChanged && !isRunning() && File.Exists(library) &&
                 File.ReadAllBytes(library).SequenceEqual(newLibrary))
             {
                 if (oldLibrary == null) File.Delete(library);
@@ -251,9 +253,9 @@ internal static class ShortcutStore
         return installation;
     }
 
-    private static void CheckUnchanged(string file, byte[] original)
+    private static void CheckUnchanged(string file, byte[] original, Func<bool> steamRunning)
     {
-        if (Product.ProcessRunning("steam") ||
+        if (steamRunning() ||
             (original == null ? File.Exists(file) : !File.Exists(file) || !File.ReadAllBytes(file).SequenceEqual(original)))
             throw new IOException("Steam 狀態或設定檔已變動。請再試一次。");
     }

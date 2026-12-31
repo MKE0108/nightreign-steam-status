@@ -143,12 +143,13 @@ internal sealed class SetupWindow : Form
     private readonly Button remove;
     private readonly Button cancel;
     private readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = 900 };
+    private enum SetupAction { None, Install, Remove }
+
+    private SetupAction pending;
     private uint pendingAccount;
-    private bool pendingRemoval;
     private SteamSession steamToReopen;
-    private DateTime removalWaitStarted;
+    private DateTime waitStarted;
     private bool startWhenSteamReturns;
-    private bool automaticStartQueued;
     private string message;
 
     internal SetupWindow()
@@ -179,7 +180,7 @@ internal sealed class SetupWindow : Form
         layout.Controls.Add(summary);
         layout.Controls.Add(steps);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
-        install = CreateButton("首次設定／修復", BeginInstall, true, 154);
+        install = CreateButton("一鍵安裝", BeginInstall, true, 154);
         start = CreateButton("開始追蹤", StartTracking, false, 111);
         remove = CreateButton("一鍵移除", BeginRemoval, false, 149);
         cancel = CreateButton("取消等待", CancelPending, false, 115);
@@ -223,36 +224,37 @@ internal sealed class SetupWindow : Form
 
     private void BeginInstall()
     {
-        if (Program.TrackerRunning()) throw new InvalidOperationException("請先在系統匣選「結束追蹤」。");
         var steam = SteamSession.Read();
         var installed = Program.ReadStoredInstallation();
         uint account = steam.LoggedIn ? steam.Account : installed == null ? 0 : installed.Account;
-        if (account == 0) throw new InvalidOperationException("請先開啟 Steam 並登入要使用的帳號，再按首次設定。");
         if (installed != null && installed.Account != account)
             throw new InvalidOperationException("這台電腦已設定另一個 Steam 帳號。請先移除舊的 Steam 設定。");
-        pendingAccount = account;
-        pendingRemoval = false;
-        message = null;
+
+        BeginSetup(SetupAction.Install, account);
+        if (account == 0) steam.Reopen();
     }
 
     private void BeginRemoval()
     {
         var installation = Program.ReadStoredInstallation();
-        if (installation == null) return;
-        SteamSession.Read().ShortcutFile(installation.Account);
-        pendingAccount = installation.Account;
-        pendingRemoval = true;
+        if (installation != null) BeginSetup(SetupAction.Remove, installation.Account);
+    }
+
+    private void BeginSetup(SetupAction action, uint account)
+    {
+        if (account != 0) SteamSession.Read().ShortcutFile(account);
+        pending = action;
+        pendingAccount = account;
         startWhenSteamReturns = false;
-        automaticStartQueued = false;
-        removalWaitStarted = DateTime.UtcNow;
+        waitStarted = DateTime.UtcNow;
         message = null;
         Program.RequestTrackerStop();
     }
 
     private void CancelPending()
     {
+        pending = SetupAction.None;
         pendingAccount = 0;
-        pendingRemoval = false;
         steamToReopen = null;
         startWhenSteamReturns = false;
         message = null;
@@ -260,15 +262,22 @@ internal sealed class SetupWindow : Form
 
     private bool WaitingForAutomaticExit()
     {
-        return steamToReopen != null && DateTime.UtcNow - removalWaitStarted < TimeSpan.FromSeconds(30);
+        return steamToReopen != null && DateTime.UtcNow - waitStarted < TimeSpan.FromSeconds(30);
     }
 
-    private void AdvanceRemoval(SteamSession steam, bool running, bool tracker, bool gameRunning)
+    private void AdvanceSetup(SteamSession steam, bool running, bool tracker, bool gameRunning)
     {
         if (tracker) return;
+        if (pendingAccount == 0)
+        {
+            if (!steam.LoggedIn) return;
+            steam.ShortcutFile(steam.Account);
+            pendingAccount = steam.Account;
+        }
+
         if (!running)
         {
-            var reopen = steamToReopen;
+            var reopen = steamToReopen ?? (pending == SetupAction.Install ? steam : null);
             steamToReopen = null;
             try { CommitPending(); }
             finally { if (reopen != null) reopen.Reopen(); }
@@ -277,7 +286,7 @@ internal sealed class SetupWindow : Form
         {
             steam.RequestExit();
             steamToReopen = steam;
-            removalWaitStarted = DateTime.UtcNow;
+            waitStarted = DateTime.UtcNow;
         }
     }
 
@@ -286,7 +295,7 @@ internal sealed class SetupWindow : Form
         if (Program.TrackerRunning()) throw new InvalidOperationException("請先在系統匣結束追蹤。");
         var steam = SteamSession.Read();
         string file = steam.ShortcutFile(pendingAccount);
-        if (pendingRemoval)
+        if (pending == SetupAction.Remove)
         {
             ShortcutStore.Commit(file, Product.PhaseFolder, pendingAccount, true);
             File.Delete(Product.ManifestFile);
@@ -302,15 +311,15 @@ internal sealed class SetupWindow : Form
             message = null;
             startWhenSteamReturns = true;
         }
+        pending = SetupAction.None;
         pendingAccount = 0;
-        pendingRemoval = false;
     }
 
     private void StartTracking()
     {
         var installation = Program.ReadInstallation();
         var steam = SteamSession.Read();
-        if (installation == null) throw new InvalidOperationException("請先完成首次設定。");
+        if (installation == null) throw new InvalidOperationException("請先完成一鍵安裝。");
         if (!steam.LoggedIn || steam.Account != installation.Account)
             throw new InvalidOperationException("請開啟 Steam 並登入已設定的帳號。");
         if (Program.TrackerRunning())
@@ -325,8 +334,7 @@ internal sealed class SetupWindow : Form
             CreateNoWindow = true
         })) { }
         startWhenSteamReturns = false;
-        automaticStartQueued = false;
-        message = "追蹤器已啟動。系統匣可以手動切換階段。";
+        message = "追蹤已啟動，現在可以開啟《黑夜君臨》。";
     }
 
     private void UpdateState(bool allowCommit = true)
@@ -339,42 +347,31 @@ internal sealed class SetupWindow : Form
             bool sameAccount = installation != null && steam.LoggedIn && steam.Account == installation.Account;
             bool tracker = Program.TrackerRunning();
 
-            bool gameRunning = pendingRemoval && running && steamToReopen == null && SteamSession.HasRunningGame();
-            if (allowCommit && pendingAccount != 0)
+            bool busy = pending != SetupAction.None;
+            bool gameRunning = busy && running && steamToReopen == null && SteamSession.HasRunningGame();
+            if (allowCommit && busy)
             {
-                if (pendingRemoval) AdvanceRemoval(steam, running, tracker, gameRunning);
-                else if (!running) CommitPending();
+                AdvanceSetup(steam, running, tracker, gameRunning);
                 installation = Program.ReadInstallation();
+                busy = pending != SetupAction.None;
             }
-            if (ShouldStart(sameAccount, tracker))
-            {
-                automaticStartQueued = true;
-                BeginInvoke(new Action(() => Execute(StartTracking)));
-            }
+            if (startWhenSteamReturns && sameAccount && !tracker) StartTracking();
 
-            install.Visible = start.Visible = remove.Visible = pendingAccount == 0;
-            cancel.Visible = pendingAccount != 0;
+            install.Visible = start.Visible = remove.Visible = !busy;
+            cancel.Visible = busy;
             cancel.Enabled = !WaitingForAutomaticExit();
-            install.Enabled = !tracker;
+            install.Text = installation == null ? "一鍵安裝" : "一鍵更新／修復";
             start.Enabled = sameAccount && File.Exists(Product.InstalledApp);
             remove.Enabled = File.Exists(Product.ManifestFile);
-            if (pendingAccount != 0)
+            if (busy)
             {
-                if (pendingRemoval)
-                {
-                    summary.Text = "正在移除計時捷徑";
-                    steps.Text = RemovalInstructions(steam, tracker, gameRunning);
-                }
-                else
-                {
-                    summary.Text = "等待 Steam 關閉以完成設定";
-                    steps.Text = "保留此視窗，從 Steam 選單選「退出」一次。\n工具會自動寫入設定，接著請重新開啟 Steam。\n請勿使用「登出帳戶」。";
-                }
+                summary.Text = pending == SetupAction.Remove ? "正在移除計時捷徑" : "正在安裝";
+                steps.Text = SetupInstructions(steam, tracker, gameRunning);
             }
             else if (installation == null)
             {
                 summary.Text = "尚未設定";
-                steps.Text = message ?? "登入 Steam 後按「首次設定／修復」。設定只需一次。";
+                steps.Text = message ?? "按「一鍵安裝」。工具會設定 Steam 捷徑並自動開始追蹤。";
             }
             else
             {
@@ -396,22 +393,20 @@ internal sealed class SetupWindow : Form
         }
     }
 
-    private string RemovalInstructions(SteamSession steam, bool tracker, bool gameRunning)
+    private string SetupInstructions(SteamSession steam, bool tracker, bool gameRunning)
     {
         if (tracker)
-            return DateTime.UtcNow - removalWaitStarted < TimeSpan.FromSeconds(5)
+            return DateTime.UtcNow - waitStarted < TimeSpan.FromSeconds(5)
                 ? "正在結束背景追蹤。"
-                : "請在系統匣結束舊版追蹤，移除會接著完成。";
-        if (gameRunning) return "等正在執行的遊戲結束後，工具會重開 Steam 並移除捷徑。";
-        if (WaitingForAutomaticExit()) return "正在正常關閉 Steam。移除後會重新開啟。";
-        if (steamToReopen != null) return "Steam 還在執行。請處理 Steam 的提示，或在 Steam 選單選「退出」。";
+                : "請在系統匣結束舊版追蹤，工具會繼續處理。";
+        if (gameRunning) return "等正在執行的遊戲結束後，工具會自動重開 Steam。";
+        if (WaitingForAutomaticExit()) return "正在正常關閉 Steam，處理完設定後會重新開啟。";
+        if (steamToReopen != null)
+            return "Steam 還在執行。請處理 Steam 的提示，或從 Steam 選單選「退出」。";
+        if (!steam.LoggedIn && pending == SetupAction.Install)
+            return "請在 Steam 登入，工具會接著完成安裝。";
         if (!steam.LoggedIn || steam.Account != pendingAccount)
-            return "請在目前的 Steam 選單選「退出」，工具會移除原帳號的計時捷徑。";
-        return "正在準備移除 Steam 收藏庫中的計時捷徑。";
-    }
-
-    private bool ShouldStart(bool sameAccount, bool tracker)
-    {
-        return startWhenSteamReturns && !automaticStartQueued && sameAccount && !tracker;
+            return "請從目前的 Steam 選單選「退出」，工具會移除原帳號的計時捷徑。";
+        return "正在準備 Steam 設定。";
     }
 }

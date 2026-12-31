@@ -8,7 +8,7 @@ using Microsoft.Win32;
 
 internal static class Product
 {
-    internal const string Version = "1.2.2";
+    internal const string Version = "1.2.3";
     internal const string Caption = "黑夜君臨 Steam 狀態";
     internal const string TrackerMutex = @"Local\NightreignSteamStatus";
     internal const string TrackerStopEvent = @"Local\NightreignSteamStatus-Stop";
@@ -153,6 +153,8 @@ internal sealed class SteamSession
 
     private void StartClient(string arguments)
     {
+        if (String.IsNullOrWhiteSpace(DirectoryPath) || !File.Exists(Path.Combine(DirectoryPath, "steam.exe")))
+            throw new InvalidOperationException("請先安裝 Steam，再按一鍵安裝。");
         using (Process.Start(new ProcessStartInfo(Path.Combine(DirectoryPath, "steam.exe"), arguments)
         {
             UseShellExecute = false,

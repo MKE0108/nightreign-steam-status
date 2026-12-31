@@ -2,7 +2,7 @@
 
 在 Steam 好友名單顯示《艾爾登法環：黑夜君臨》的遠征日數與當日經過時間。支援 Windows 10／11、Steam 桌面用戶端。
 
-- **[下載分鐘顯示預覽版（單一 EXE）](https://github.com/MKE0108/nightreign-steam-status/releases/download/v1.1.0-preview.1/NightreignSteamStatus.exe)**
+- **[下載分鐘顯示預覽版（單一 EXE）](https://github.com/MKE0108/nightreign-steam-status/releases/download/v1.1.0-preview.2/NightreignSteamStatus.exe)**
 - [下載最新穩定版](https://github.com/MKE0108/nightreign-steam-status/releases/latest/download/NightreignSteamStatus.exe)
 
 ## 三步開始

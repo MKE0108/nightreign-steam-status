@@ -10,6 +10,7 @@ internal static class ReleaseChecks
     {
         CheckShortcutLifecycle();
         CheckTracker();
+        CheckExpeditionTransitions();
 
         if (args.Length > 0 && File.Exists(args[0])) CheckActualShortcutFile(args[0]);
         if (args.Length > 1 && Directory.Exists(args[1])) CheckActualBanners(args[1]);
@@ -113,6 +114,35 @@ internal static class ReleaseChecks
             Require(reader.IsSummary(image).GetAwaiter().GetResult(), "result heading clears the timer");
         }
         Console.WriteLine("Embedded helper, Windows OCR, banner parsing and minute timing verified.");
+    }
+
+    private static void CheckExpeditionTransitions()
+    {
+        var expedition = new ExpeditionClock();
+        expedition.ObserveBanner(1, 10);
+        Require(expedition.Status(10) == null, "a single OCR reading leaves status blank");
+        expedition.ObserveBanner(1, 11.4);
+        Require(expedition.Status(69.9).Key == "day1-m00" &&
+            expedition.Status(70).Key == "day1-m01", "first visible frame sets the minute boundary");
+
+        expedition.ObserveBanner(2, 750);
+        expedition.ObserveBanner(0, 751);
+        expedition.ObserveBanner(2, 752);
+        Require(expedition.Day == 1, "an interrupted day banner does not advance the timer");
+        expedition.ObserveBanner(2, 753.2);
+        Require(expedition.Status(753.2).Key == "day2-m00" &&
+            expedition.Status(812).Key == "day2-m01", "second day resets the timer");
+
+        expedition.ObserveBanner(3, 1480);
+        expedition.ObserveBanner(3, 1481);
+        expedition.ObserveBanner(2, 1520);
+        expedition.ObserveBanner(2, 1521);
+        Require(expedition.Status(1660).Text == "黑夜君臨・最終日・3 分鐘",
+            "final day resets the timer and ignores older banners");
+
+        expedition.Start(0, 0);
+        Require(expedition.Status(1661) == null, "clearing the current expedition clears the status");
+        Console.WriteLine("Production clock verified through day detection, all three minute counters and clearing.");
     }
 
     private static void CheckActualShortcutFile(string fixture)

@@ -119,16 +119,13 @@ internal sealed class Tracker : ApplicationContext
     private readonly ContextMenuStrip menu = new ContextMenuStrip();
     private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 800 };
     private readonly Stopwatch clock = Stopwatch.StartNew();
+    private readonly ExpeditionClock expedition = new ExpeditionClock();
     private readonly ToolStripMenuItem automatic;
     private readonly BannerReader reader;
     private string current = "";
     private double retryAt;
-    private double dayStarted;
     private double lastFallback = -10;
     private double lastEndCheck = -10;
-    private int currentDay;
-    private int candidate;
-    private int consecutive;
     private bool ended;
 
     internal Tracker(Installation installation)
@@ -148,9 +145,9 @@ internal sealed class Tracker : ApplicationContext
             menu.Items.Add(ExpeditionClock.DayName(day) + "（從 0 分鐘開始）", null, (sender, args) => {
                 if (!Product.ProcessRunning("nightreign")) return;
                 automatic.Checked = false;
-                currentDay = day;
-                dayStarted = clock.Elapsed.TotalSeconds;
-                Publish(ExpeditionClock.At(day, 0));
+                double now = clock.Elapsed.TotalSeconds;
+                expedition.Start(day, now);
+                Publish(expedition.Status(now));
             });
         }
 
@@ -169,7 +166,7 @@ internal sealed class Tracker : ApplicationContext
 
     private void Reset()
     {
-        currentDay = candidate = consecutive = 0;
+        expedition.Start(0, 0);
         lastFallback = -10;
         Publish(null);
     }
@@ -220,7 +217,7 @@ internal sealed class Tracker : ApplicationContext
         {
             if (!Product.ProcessRunning("nightreign"))
             {
-                if (currentDay != 0 || current.Length > 0) Reset();
+                if (expedition.Day != 0 || expedition.HasCandidate || current.Length > 0) Reset();
                 return;
             }
 
@@ -229,32 +226,19 @@ internal sealed class Tracker : ApplicationContext
             {
                 using (var bitmap = NightreignScreen.Capture(false))
                 {
-                    if (bitmap != null)
+                    int day = 0;
+                    if (bitmap != null &&
+                        (expedition.HasCandidate || NightreignScreen.LooksLikeBanner(bitmap) || now - lastFallback >= 4.8))
                     {
-                        int day = 0;
-                        if (consecutive > 0 || NightreignScreen.LooksLikeBanner(bitmap) || now - lastFallback >= 4.8)
-                        {
-                            lastFallback = now;
-                            day = await reader.Day(bitmap);
-                        }
-                        if (ended || !automatic.Checked) return;
-                        if (day > 0 && day != currentDay)
-                        {
-                            if (candidate != day) { candidate = day; consecutive = 0; }
-                            consecutive++;
-                            if (consecutive >= 2 && (day > currentDay || day == 1))
-                            {
-                                currentDay = day;
-                                dayStarted = now - 0.8;
-                                consecutive = 0;
-                            }
-                        }
-                        else consecutive = 0;
+                        lastFallback = now;
+                        day = await reader.Day(bitmap);
                     }
+                    if (ended || !automatic.Checked) return;
+                    expedition.ObserveBanner(day, now);
                 }
             }
 
-            if (currentDay > 0 && now - lastEndCheck > 5)
+            if (expedition.Day > 0 && now - lastEndCheck > 5)
             {
                 lastEndCheck = now;
                 bool expeditionEnded = false;
@@ -272,7 +256,7 @@ internal sealed class Tracker : ApplicationContext
                 if (expeditionEnded) Reset();
             }
 
-            Publish(ExpeditionClock.At(currentDay, clock.Elapsed.TotalSeconds - dayStarted));
+            Publish(expedition.Status(clock.Elapsed.TotalSeconds));
         }
         catch (Exception error)
         {

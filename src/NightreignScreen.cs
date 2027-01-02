@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
 public static class NightreignScreen
@@ -16,87 +15,16 @@ public static class NightreignScreen
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window,ref Point point);
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 
-    public static bool LooksLikeBanner(Bitmap source)
+    internal static Bitmap CaptureHud(HudIconMatcher matcher)
     {
-        const int width = 160;
-        int height = Math.Max(1, (int)Math.Round(source.Height * width / (double)source.Width));
-        using (var image = new Bitmap(width, height, PixelFormat.Format24bppRgb))
-        {
-            using (var graphics = Graphics.FromImage(image))
-                graphics.DrawImage(source, new Rectangle(0, 0, width, height));
-
-            var bounds = new Rectangle(0, 0, width, height);
-            var data = image.LockBits(bounds, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
-            try
-            {
-                int textRows = 0, brightPixels = 0;
-                var row = new byte[width * 3];
-                for (int y = 0; y < height; y++)
-                {
-                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, row.Length);
-                    int first = width, last = -1, groups = 0, count = 0;
-                    bool previous = false;
-                    for (int x = 0; x < width; x++)
-                    {
-                        int p = x * 3;
-                        bool light = row[p] >= 180 && row[p + 1] >= 180 && row[p + 2] >= 180;
-                        if (light)
-                        {
-                            if (!previous) groups++;
-                            if (first == width) first = x;
-                            last = x;
-                            count++;
-                        }
-                        previous = light;
-                    }
-                    brightPixels += count;
-                    if (groups >= 3 && last - first >= width / 5 && count <= width / 2) textRows++;
-                }
-                return textRows >= Math.Max(3, height / 9) &&
-                    brightPixels >= width * height / 100 && brightPixels <= width * height / 2;
-            }
-            finally { image.UnlockBits(data); }
-        }
+        var region = matcher.RegionAt1080p;
+        return CaptureRegion(region.Left / 1920.0, region.Top / 1080.0,
+            region.Width / 1920.0, region.Height / 1080.0, false);
     }
 
-    public static Bitmap PrepareBanner(Bitmap source, int height, int threshold)
+    internal static Bitmap CaptureTitle()
     {
-        int width = Math.Max(1, (int)Math.Round(source.Width * height / (double)source.Height));
-        var output = new Bitmap(width, height, PixelFormat.Format24bppRgb);
-        using (var graphics = Graphics.FromImage(output))
-            graphics.DrawImage(source, new Rectangle(0, 0, width, height));
-        if (threshold == 0) return output;
-
-        var bounds = new Rectangle(0, 0, width, height);
-        var data = output.LockBits(bounds, ImageLockMode.ReadWrite, PixelFormat.Format24bppRgb);
-        try
-        {
-            var row = new byte[width * 3];
-            for (int y = 0; y < height; y++)
-            {
-                IntPtr address = IntPtr.Add(data.Scan0, y * data.Stride);
-                Marshal.Copy(address, row, 0, row.Length);
-                for (int i = 0; i < row.Length; i += 3)
-                {
-                    byte value = row[i] >= threshold && row[i + 1] >= threshold &&
-                        row[i + 2] >= threshold ? (byte)255 : (byte)0;
-                    row[i] = row[i + 1] = row[i + 2] = value;
-                }
-                Marshal.Copy(row, 0, address, row.Length);
-            }
-        }
-        finally { output.UnlockBits(data); }
-        return output;
-    }
-    public static Bitmap Capture(bool title)
-    {
-        return CaptureRegion(title ? .36 : .39, title ? .74 : .47,
-            title ? .28 : .22, title ? .12 : .14, title);
-    }
-
-    internal static Bitmap CaptureLobbyHud()
-    {
-        return CaptureRegion(.868, .917, .036, .049, false);
+        return CaptureRegion(.36, .74, .28, .12, true);
     }
 
     public static Bitmap CaptureSummary()

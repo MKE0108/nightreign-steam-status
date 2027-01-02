@@ -16,7 +16,7 @@ internal static class ReleaseChecks
         CheckLobbyEnd();
 
         if (args.Length > 0 && File.Exists(args[0])) CheckActualShortcutFile(args[0]);
-        if (args.Length > 1 && Directory.Exists(args[1])) CheckActualBanners(args[1]);
+        if (args.Length > 1 && Directory.Exists(args[1])) CheckActualHud(args[1]);
         Console.WriteLine("Release checks passed.");
     }
 
@@ -186,10 +186,6 @@ internal static class ReleaseChecks
 
     private static void CheckTracker()
     {
-        Require(BannerReader.ParseStart("DAY Ⅰ") && BannerReader.ParseStart("第一天") &&
-            !BannerReader.ParseStart("DAY Ⅱ") && !BannerReader.ParseStart("DAY Ⅰ Ⅰ Ⅰ") &&
-            !BannerReader.ParseStart("第三天") && !BannerReader.ParseStart("Today 11"),
-            "only DAY I is a start banner");
         Require(ExpeditionClock.At(59.9).Key == "run-m00" &&
             ExpeditionClock.At(60).Title(UiLanguage.Traditional) == "黑夜君臨・遊戲內（1 分鐘）" &&
             ExpeditionClock.At(60).Title(UiLanguage.English) == "Nightreign · In game (1 min)" &&
@@ -198,16 +194,7 @@ internal static class ReleaseChecks
 
         using (var asset = typeof(Program).Assembly.GetManifestResourceStream("PhaseShortcut.exe"))
             Require(asset != null && asset.ReadByte() == 'M' && asset.ReadByte() == 'Z', "helper embedded as executable");
-        var reader = new BannerReader();
-        using (var image = new Bitmap(530, 190))
-        using (var graphics = Graphics.FromImage(image))
-        using (var font = new Font("Arial", 55))
-        {
-            graphics.Clear(Color.FromArgb(47, 58, 70));
-            graphics.DrawString("DAY I", font, Brushes.White, 120, 52);
-            Require(NightreignScreen.LooksLikeBanner(image), "visual filter admits the synthetic banner");
-            Require(reader.IsStart(image).GetAwaiter().GetResult(), "real Windows OCR recognizes the synthetic start banner");
-        }
+        var reader = new EndScreenReader();
         using (var image = new Bitmap(550, 110))
         using (var graphics = Graphics.FromImage(image))
         using (var font = new Font("Arial", 28))
@@ -216,43 +203,45 @@ internal static class ReleaseChecks
             graphics.DrawString("Expedition Results", font, Brushes.White, 10, 20);
             Require(reader.IsSummary(image).GetAwaiter().GetResult(), "result heading clears the timer");
         }
-        Console.WriteLine("Embedded helper, Windows OCR, banner parsing and minute timing verified.");
+        Console.WriteLine("Embedded helper, results OCR and minute timing verified.");
     }
 
     private static void CheckExpeditionTransitions()
     {
         var expedition = new ExpeditionClock();
-        expedition.ObserveStart(true, 10);
-        Require(expedition.Status(10) == null, "one OCR reading leaves the status clear");
-        expedition.ObserveStart(true, 11.4);
-        expedition.ObserveStart(false, 12);
-        expedition.ObserveStart(true, 13);
-        expedition.ObserveStart(true, 15);
-        Require(expedition.Status(69.9).Key == "run-m00" &&
-            expedition.Status(70).Key == "run-m01", "lingering banner and short OCR miss do not restart the clock");
+        expedition.ObserveRune(true, 10);
+        Require(expedition.Status(10) == null, "one positive sample leaves the status clear");
+        expedition.ObserveRune(false, 11);
+        expedition.ObserveRune(true, 15);
+        Require(expedition.Status(15) == null, "a missed sample clears the first match");
+        expedition.ObserveRune(true, 16);
+        Require(expedition.Status(74.9).Key == "run-m00" &&
+            expedition.Status(75).Key == "run-m01", "the timer starts at the first of two matches");
 
-        expedition.ObserveStart(false, 74);
-        expedition.ObserveStart(true, 130);
-        Require(expedition.Status(130).Key == "run-m02", "one new reading does not reset an active run");
-        expedition.ObserveStart(true, 131);
-        Require(expedition.Status(131).Key == "run-m00" &&
-            expedition.Status(190).Key == "run-m01", "a new DAY I resets to the first confirmed reading");
-        Require(expedition.Status(3729.99).Key == "run-m59" &&
-            expedition.Status(3730) == null && !expedition.IsRunning, "the running tracker clears at 60 minutes");
-        Require(expedition.Status(3731) == null, "expired tracking stays cleared");
+        expedition.ObserveRune(false, 80);
+        expedition.ObserveRune(true, 120);
+        expedition.ObserveRune(true, 121);
+        Require(expedition.Status(135).Key == "run-m02", "HUD changes never reset a running timer");
 
-        expedition.ObserveStart(true, 3740);
-        expedition.ObserveStart(true, 3741);
-        Require(expedition.Status(3741).Key == "run-m00", "a new start is accepted after timeout");
-        expedition.Clear(gameClosed: false);
-        expedition.ObserveStart(true, 3742);
-        expedition.ObserveStart(true, 3743);
-        Require(expedition.Status(3743) == null, "clearing a run does not relatch the same banner");
-        expedition.Clear(gameClosed: true);
-        expedition.ObserveStart(true, 3744);
-        expedition.ObserveStart(true, 3745);
-        Require(expedition.Status(3745).Key == "run-m00", "reopening the game can establish a new run");
-        Console.WriteLine("One-run clock verified across repeated banners, rollover, timeout and clearing.");
+        Require(expedition.Status(3614.9).Key == "run-m59" &&
+            expedition.Status(3615) == null && expedition.NeedsEndCheck, "the hour cap ends display but keeps checking for the lobby");
+        expedition.ObserveRune(true, 3616);
+        expedition.ObserveRune(true, 3617);
+        Require(expedition.Status(3617) == null, "the same expedition does not restart after expiry");
+        Require(!expedition.ObserveLobby(true) && expedition.ObserveLobby(true), "the lobby rearms an expired timer");
+
+        expedition.ObserveRune(true, 3620);
+        expedition.ObserveRune(true, 3621);
+        Require(expedition.Status(3621).Key == "run-m00", "another expedition can start after a confirmed end");
+        expedition.StopUntilEnd();
+        expedition.ObserveRune(true, 3622);
+        expedition.ObserveRune(true, 3623);
+        Require(expedition.Status(3623) == null, "clearing manually prevents an immediate restart");
+        expedition.Clear();
+        expedition.ObserveRune(true, 3624);
+        expedition.ObserveRune(true, 3625);
+        Require(expedition.Status(3625).Key == "run-m00", "a title screen or game exit can rearm detection");
+        Console.WriteLine("Rune confirmation, stable timing, expiry and rearming verified.");
     }
 
     private static void CheckLobbyEnd()
@@ -264,22 +253,22 @@ internal static class ReleaseChecks
         Require(!clock.ObserveLobby(false), "a missed image resets lobby confirmation");
         Require(!clock.ObserveLobby(true) && clock.IsRunning, "confirmation requires consecutive images");
         Require(clock.ObserveLobby(true) && clock.Status(36) == null, "confirmed lobby clears the active expedition");
-        clock.ObserveStart(true, 45);
-        clock.ObserveStart(true, 46);
+        clock.ObserveRune(true, 45);
+        clock.ObserveRune(true, 46);
         Require(clock.Status(46).Key == "run-m00", "the next expedition starts after returning to the lobby");
 
-        Require(!LobbyHud.IsVisible(null), "no screen capture does not count as a lobby");
+        Require(!HudIconMatcher.RoundtableCurrency.IsVisible(null), "no screen capture does not count as a lobby");
         using (var image = new Bitmap(69, 53))
         using (var graphics = Graphics.FromImage(image))
         using (var font = new Font("Arial", 14))
         {
             graphics.Clear(Color.FromArgb(18, 23, 33));
-            Require(!LobbyHud.IsVisible(image), "a blank HUD strip is not a lobby");
+            Require(!HudIconMatcher.RoundtableCurrency.IsVisible(image), "a blank HUD strip is not a lobby");
             graphics.DrawString("10485", font, Brushes.White, 13, 14);
-            Require(!LobbyHud.IsVisible(image), "currency digits without the icon are ignored");
+            Require(!HudIconMatcher.RoundtableCurrency.IsVisible(image), "currency digits without the icon are ignored");
             graphics.Clear(Color.FromArgb(18, 23, 33));
             graphics.DrawEllipse(Pens.White, 14, 13, 22, 22);
-            Require(!LobbyHud.IsVisible(image), "a plain bright circle is not the lobby icon");
+            Require(!HudIconMatcher.RoundtableCurrency.IsVisible(image), "a plain bright circle is not the lobby icon");
         }
         Console.WriteLine("Lobby confirmation, timer clearing and non-icon rejection verified.");
     }
@@ -292,29 +281,79 @@ internal static class ReleaseChecks
         Console.WriteLine("Existing Steam shortcut file round-trips read-only.");
     }
 
-    private static void CheckActualBanners(string folder)
-    {
-        var reader = new BannerReader();
-        foreach (string language in new[] { "cht", "eng" })
-        for (int day = 1; day <= 3; day++)
-        {
-            using (var source = new Bitmap(Path.Combine(folder, language + "_" + day + ".png")))
-            using (var frame = new Bitmap(563, 202))
-            using (var graphics = Graphics.FromImage(frame))
-            {
-                graphics.Clear(Color.FromArgb(43, 48, 54));
-                graphics.DrawImageUnscaled(source, (int)Math.Round((563 - source.Width)/2.0), (int)Math.Round((202 - source.Height)/2.0));
-                Require(NightreignScreen.LooksLikeBanner(frame), "real banner passes visual filter");
-                bool found = reader.IsStart(frame).GetAwaiter().GetResult();
-                Console.WriteLine("{0} {1}: start={2}", language, day, found);
-                Require(found == (day == 1), language + " day " + day);
-            }
-        }
-        Console.WriteLine("Real Traditional Chinese and English banners recognize only DAY I.");
-    }
-
     private static void Require(bool result, string description)
     {
         if (!result) throw new InvalidOperationException(description);
+    }
+
+    private static void CheckActualHud(string folder)
+    {
+        string[] scenes = Directory.GetFiles(folder, "*.jpg");
+        string[] lobbyCrops = Directory.GetFiles(folder, "roundtable-*.png");
+        Require(scenes.Any(file => Path.GetFileName(file).StartsWith("rune-")) &&
+            scenes.Any(file => Path.GetFileName(file).StartsWith("outside-")), "HUD fixtures cover expeditions and other screens");
+        foreach (string file in scenes)
+        using (var image = new Bitmap(file))
+        {
+            string name = Path.GetFileName(file);
+            CheckHudRegion(image, name, HudIconMatcher.ExpeditionRune, name.StartsWith("rune-"), "rune");
+            CheckHudRegion(image, name, HudIconMatcher.RoundtableCurrency,
+                name == "outside-lobby.jpg" || name == "outside-training.jpg", "currency");
+        }
+        foreach (string file in lobbyCrops)
+        using (var image = new Bitmap(file))
+        {
+            double score = HudIconMatcher.RoundtableCurrency.Similarity(image);
+            Console.WriteLine("{0} currency: {1:F3}", Path.GetFileName(file), score);
+            Require(score >= HudIconMatcher.RoundtableCurrency.MinimumSimilarity, Path.GetFileName(file));
+        }
+        Console.WriteLine("Both HUD matchers verified on recorded expeditions, lobby and non-gameplay screens.");
+        ReplayRecordedExpedition(folder);
+    }
+
+    private static void ReplayRecordedExpedition(string folder)
+    {
+        var clock = new ExpeditionClock();
+        string[] inGame = { "rune-hollow-entry.jpg", "rune-hollow-map.jpg" };
+        string[] inLobby = { "outside-lobby.jpg", "outside-training.jpg" };
+        for (int i = 0; i < inGame.Length; i++)
+        using (var image = new Bitmap(Path.Combine(folder, inGame[i])))
+        using (var rune = CropHudRegion(image, HudIconMatcher.ExpeditionRune))
+        using (var currency = CropHudRegion(image, HudIconMatcher.RoundtableCurrency))
+        {
+            clock.ObserveRune(HudIconMatcher.ExpeditionRune.IsVisible(rune), 10 + i);
+            Require(clock.IsRunning == (i == 1), "the second recorded rune frame starts the timer");
+            Require(!clock.ObserveLobby(HudIconMatcher.RoundtableCurrency.IsVisible(currency)),
+                "an expedition frame cannot confirm the lobby");
+        }
+        for (int i = 0; i < inLobby.Length; i++)
+        using (var image = new Bitmap(Path.Combine(folder, inLobby[i])))
+        using (var currency = CropHudRegion(image, HudIconMatcher.RoundtableCurrency))
+            Require(clock.ObserveLobby(HudIconMatcher.RoundtableCurrency.IsVisible(currency)) == (i == 1),
+                "the second recorded currency frame clears the timer");
+
+        Require(clock.Status(14) == null, "recorded return to the Roundtable leaves no active timer");
+        Console.WriteLine("Recorded expedition-to-Roundtable transition verified.");
+    }
+
+    private static Bitmap CropHudRegion(Bitmap image, HudIconMatcher matcher)
+    {
+        var region = matcher.RegionAt1080p;
+        var atScale = new Rectangle(
+            region.Left * image.Width / 1920, region.Top * image.Height / 1080,
+            region.Width * image.Width / 1920, region.Height * image.Height / 1080);
+        return image.Clone(atScale, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+    }
+
+    private static void CheckHudRegion(Bitmap image, string name, HudIconMatcher matcher, bool expected, string label)
+    {
+        using (var hud = CropHudRegion(image, matcher))
+        {
+            double score = matcher.Similarity(hud);
+            Console.WriteLine("{0} {1}: {2:F3}", name, label, score);
+            Require((score >= matcher.MinimumSimilarity) == expected, name + " " + label);
+            using (var larger = new Bitmap(hud, hud.Width * 4, hud.Height * 4))
+                Require(matcher.IsVisible(larger) == expected, name + " " + label + " at a larger capture size");
+        }
     }
 }

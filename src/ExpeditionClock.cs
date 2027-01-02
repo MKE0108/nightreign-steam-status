@@ -25,39 +25,31 @@ internal sealed class StageStatus
 internal sealed class ExpeditionClock
 {
     private const int MaximumMinutes = 60;
-    private const double BannerRearmSeconds = 8;
-    private const double BannerConfirmationSeconds = 3;
+    private const double ConfirmationSeconds = 3;
 
     internal static readonly StageStatus[] Statuses =
         Enumerable.Range(0, MaximumMinutes).Select(minute => new StageStatus(minute)).ToArray();
 
     private double? startedAt;
     private double? candidateAt;
-    private double? acceptedBannerAt;
     private int lobbyReadings;
+    private bool waitingForEnd;
 
     internal bool IsRunning { get { return startedAt.HasValue; } }
-    internal bool HasCandidate { get { return candidateAt.HasValue; } }
+    internal bool NeedsEndCheck { get { return IsRunning || waitingForEnd; } }
 
-    internal void ObserveStart(bool visible, double observedAt)
+    internal void ObserveRune(bool visible, double observedAt)
     {
+        if (NeedsEndCheck) return;
         if (!visible)
         {
             candidateAt = null;
             return;
         }
-        if (acceptedBannerAt.HasValue && observedAt - acceptedBannerAt.Value < BannerRearmSeconds)
-        {
-            acceptedBannerAt = observedAt;
-            return;
-        }
-        if (candidateAt.HasValue && observedAt - candidateAt.Value <= BannerConfirmationSeconds)
-        {
+        if (candidateAt.HasValue && observedAt - candidateAt.Value <= ConfirmationSeconds)
             Start(candidateAt.Value);
-            acceptedBannerAt = observedAt;
-            return;
-        }
-        candidateAt = observedAt;
+        else
+            candidateAt = observedAt;
     }
 
     internal void Start(double now)
@@ -65,29 +57,37 @@ internal sealed class ExpeditionClock
         startedAt = now;
         candidateAt = null;
         lobbyReadings = 0;
+        waitingForEnd = false;
     }
 
     internal bool ObserveLobby(bool visible)
     {
-        lobbyReadings = visible && IsRunning ? lobbyReadings + 1 : 0;
+        lobbyReadings = visible && NeedsEndCheck ? lobbyReadings + 1 : 0;
         if (lobbyReadings < 2) return false;
-        Clear(gameClosed: false);
+        Clear();
         return true;
     }
 
-    internal void Clear(bool gameClosed)
+    internal void Clear()
     {
         startedAt = null;
         candidateAt = null;
         lobbyReadings = 0;
-        if (gameClosed) acceptedBannerAt = null;
+        waitingForEnd = false;
+    }
+
+    internal void StopUntilEnd()
+    {
+        bool wasTracking = NeedsEndCheck;
+        Clear();
+        waitingForEnd = wasTracking;
     }
 
     internal StageStatus Status(double now)
     {
         if (!startedAt.HasValue) return null;
         var status = At(now - startedAt.Value);
-        if (status == null) startedAt = null;
+        if (status == null) StopUntilEnd();
         return status;
     }
 

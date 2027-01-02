@@ -413,7 +413,7 @@ internal sealed class SetupWindow : Form
                 steps.Text = message ?? (installation.StatusLanguage != UiLanguage.Current
                     ? UiLanguage.Text("按「一鍵更新／修復」同步 Steam 好友狀態的語言。", "Choose Update or repair to apply the selected language to your Steam status.")
                     : (sameAccount || tracker
-                    ? UiLanguage.Text("偵測到 DAY I 後開始計時，每分鐘更新好友名單。\n「一鍵移除」會停止追蹤並重開 Steam，以移除計時捷徑。", "The timer starts at DAY I and updates Steam Friends every minute.\nOne-click removal stops the tracker and removes its shortcuts.")
+                    ? UiLanguage.Text("偵測到右上角的盧恩圖示後開始計時，每分鐘更新好友名單。\n「一鍵移除」會停止追蹤並重開 Steam，以移除計時捷徑。", "The timer starts when the rune icon appears and updates Steam Friends every minute.\nOne-click removal stops the tracker and removes its shortcuts.")
                     : UiLanguage.Text("請開啟 Steam 並登入剛才設定的帳號。", "Open Steam and sign in to the account you just set up.")));
             }
         }

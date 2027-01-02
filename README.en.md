@@ -9,7 +9,7 @@ Show **Nightreign · In game (X min)** in Steam Friends.
 ## First-time setup
 
 1. Open `NightreignSteamStatus.exe` from Downloads and select **One-click install**.
-2. When you see **Tracker running**, open Nightreign. The timer starts at `DAY I` and clears when you return to the lobby.
+2. When you see **Tracker running**, open Nightreign. The timer starts when the rune icon appears in the top right and clears when the Roundtable currency icon appears in the bottom right.
 
 The tool restarts Steam once any running game closes. If Steam asks you to sign in, setup continues after sign-in.
 

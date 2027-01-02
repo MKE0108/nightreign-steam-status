@@ -1,7 +1,10 @@
-**[Download / 下載 Windows 免安裝版](https://github.com/MKE0108/nightreign-steam-status/releases/download/v1.2.4/NightreignSteamStatus.exe)**
+**[下載 Windows 免安裝版 / Download for Windows](https://github.com/MKE0108/nightreign-steam-status/releases/download/v1.2.5/NightreignSteamStatus.exe)**
 
-同一個執行檔支援繁中和英文。用視窗下方的選單切換。已安裝的使用者，按「一鍵更新／修復」同步好友狀態的語言。
+遠征開始時比對右上角盧恩圖示，回到圓桌廳時比對右下角錢幣圖示。各自連續確認兩次後才開始或清除計時。
 
-The same EXE supports English and Traditional Chinese. Use the language menu at the bottom. If already set up, choose **Update or repair** to apply the new language to Steam Friends.
+The timer starts after two matches for the top-right rune icon and clears after two matches for the Roundtable currency icon in the bottom right.
 
-[繁中使用說明](https://github.com/MKE0108/nightreign-steam-status) · [English instructions](https://github.com/MKE0108/nightreign-steam-status/blob/main/README.en.md)
+新使用者按「一鍵安裝」。升級時按「一鍵更新／修復」。
+Choose **One-click install** for a new setup or **Update or repair** to upgrade.
+
+[繁中說明](https://github.com/MKE0108/nightreign-steam-status) · [English guide](https://github.com/MKE0108/nightreign-steam-status/blob/main/README.en.md)

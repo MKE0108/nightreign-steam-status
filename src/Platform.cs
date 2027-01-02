@@ -8,7 +8,7 @@ using Microsoft.Win32;
 
 internal static class Product
 {
-    internal const string Version = "1.2.4";
+    internal const string Version = "1.2.5";
     internal static string Caption { get { return UiLanguage.Text("黑夜君臨 Steam 狀態", "Nightreign Steam Status"); } }
     internal const string TrackerMutex = @"Local\NightreignSteamStatus";
     internal const string TrackerStopEvent = @"Local\NightreignSteamStatus-Stop";

@@ -1,7 +1,7 @@
 ﻿param(
     [string] $WindowsMetadata,
     [string] $ShortcutFixture,
-    [string] $BannerFixtures
+    [string] $HudFixtures
 )
 $ErrorActionPreference = 'Stop'
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
@@ -34,7 +34,7 @@ $common = @(
     "/reference:$framework\System.Runtime.WindowsRuntime.dll",
     "/reference:$WindowsMetadata"
 )
-$files = @('Program.cs', 'Platform.cs', 'UiLanguage.cs', 'ShortcutStore.cs', 'LibraryVisibility.cs', 'ExpeditionClock.cs', 'Tracker.cs', 'NightreignScreen.cs', 'LobbyHud.cs') |
+$files = @('Program.cs', 'Platform.cs', 'UiLanguage.cs', 'ShortcutStore.cs', 'LibraryVisibility.cs', 'ExpeditionClock.cs', 'Tracker.cs', 'NightreignScreen.cs', 'HudIconMatcher.cs') |
     ForEach-Object { Join-Path $source $_ }
 & $compiler /nologo /target:winexe /optimize+ "/out:$phase" (Join-Path $source 'PhaseShortcut.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Phase shortcut compilation failed.' }
@@ -42,7 +42,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Phase shortcut compilation failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Windows app compilation failed.' }
 & $compiler @common /target:exe /main:ReleaseChecks "/out:$checks" "/resource:$phase,PhaseShortcut.exe" @files (Join-Path $source 'PhaseShortcut.cs') (Join-Path $PSScriptRoot 'tests\ReleaseChecks.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Release check compilation failed.' }
-& $checks "$ShortcutFixture" "$BannerFixtures"
+& $checks "$ShortcutFixture" "$HudFixtures"
 if ($LASTEXITCODE -ne 0) { throw 'Release check failed.' }
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $release).Hash.ToLowerInvariant()
 Set-Content -LiteralPath (Join-Path $output 'SHA256SUMS.txt') ("{0}  NightreignSteamStatus.exe" -f $hash) -Encoding Ascii
